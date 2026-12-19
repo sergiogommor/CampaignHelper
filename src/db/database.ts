@@ -15,10 +15,14 @@ import {
   type CreatureType,
   type Currency,
   type DiceRollDoc,
+  type EncounterCombatant,
   type EncounterDoc,
+  type EncounterWave,
+  type InitiativeRollMode,
   type InventoryItem,
   type LoreCategory,
   type LoreDoc,
+  type MapTheme,
   type PlayerNoteDoc,
   type ProficiencyLevel,
   type QuestDoc,
@@ -29,9 +33,18 @@ import {
   type SystemEdition,
   type TimelineEvent,
   type Visibility,
+  GRID_CELLS_BY_SIZE,
+  abilityModifier,
   proficiencyBonusForLevel,
   slugify,
 } from '../domain/schemas.ts';
+import {
+  cellKey,
+  concentrationSaveDc,
+  findNearestFreeCell,
+  getCombatantOccupiedCells,
+  getTerrainOccupiedCells,
+} from '../domain/tacticalGrid.ts';
 import { getHemocraftDieSides } from '../data/compendium2024.ts';
 
 /**
@@ -858,4 +871,571 @@ export async function deletePlayerNote(
   noteId: string,
 ): Promise<void> {
   await targetDb.playerNotes.delete(noteId);
+}
+
+/* ==========================================================================
+ * Operaciones NoSQL de Combate Táctico, Oleadas, Niebla e Iniciativa (2024)
+ * ========================================================================== */
+
+export type InitiativeStrategy = 'grouped' | 'individual' | 'fixed';
+
+function rollD20WithMode(mode: InitiativeRollMode): { rolls: number[]; chosen: number } {
+  const d20 = () => Math.floor(Math.random() * 20) + 1;
+  if (mode === 'normal') {
+    const r = d20();
+    return { rolls: [r], chosen: r };
+  }
+  const r1 = d20();
+  const r2 = d20();
+  return {
+    rolls: [r1, r2],
+    chosen: mode === 'advantage' ? Math.max(r1, r2) : Math.min(r1, r2),
+  };
+}
+
+function effectiveInitMode(c: EncounterCombatant): InitiativeRollMode {
+  const hasInvisible = c.conditions.includes('invisible');
+  if (c.initiativeRollMode === 'disadvantage' && hasInvisible) return 'normal';
+  if (hasInvisible) return 'advantage';
+  return c.initiativeRollMode;
+}
+
+function computeSingleInitiative(
+  combatant: EncounterCombatant,
+  strategy: InitiativeStrategy,
+): number {
+  const mode = effectiveInitMode(combatant);
+  if (strategy === 'fixed') {
+    const bonus = mode === 'advantage' ? 5 : mode === 'disadvantage' ? -5 : 0;
+    return 10 + combatant.initiativeMod + bonus;
+  }
+  return rollD20WithMode(mode).chosen + combatant.initiativeMod;
+}
+
+function buildBlockedAndOccupiedSet(
+  encounter: EncounterDoc,
+  ignoreIds?: ReadonlySet<string>,
+): Set<string> {
+  const occupied = new Set<string>();
+  for (const item of encounter.terrain) {
+    if (!item.blocksMovement) continue;
+    for (const p of getTerrainOccupiedCells(item, encounter.gridCols, encounter.gridRows)) {
+      occupied.add(cellKey(p.x, p.y));
+    }
+  }
+  for (const c of encounter.combatants) {
+    if (ignoreIds?.has(c.id)) continue;
+    for (const p of getCombatantOccupiedCells(c)) {
+      occupied.add(cellKey(p.x, p.y));
+    }
+  }
+  return occupied;
+}
+
+export async function createEncounter(
+  targetDb: ArcanaVaultDB,
+  input: {
+    campaignId: string;
+    name: string;
+    summary?: string;
+    gridCols?: number;
+    gridRows?: number;
+    cellSizeFt?: number;
+    mapTheme?: MapTheme;
+    fogEnabled?: boolean;
+    visibility?: Visibility;
+    dmNotes?: string;
+  },
+): Promise<EncounterDoc> {
+  const timestamp = nowIso();
+  const doc: EncounterDoc = {
+    id: createId('enc'),
+    campaignId: input.campaignId,
+    name: input.name.trim(),
+    summary: input.summary?.trim() ?? '',
+    round: 1,
+    turnIndex: 0,
+    status: 'draft',
+    gridCols: Math.max(6, Math.min(40, Math.floor(input.gridCols ?? 16))),
+    gridRows: Math.max(6, Math.min(30, Math.floor(input.gridRows ?? 12))),
+    cellSizeFt: Math.max(5, Math.min(30, Math.floor(input.cellSizeFt ?? 5))),
+    mapTheme: input.mapTheme ?? 'dungeon',
+    fogEnabled: input.fogEnabled ?? false,
+    fogCells: [],
+    terrain: [],
+    waves: [],
+    combatants: [],
+    visibility: input.visibility ?? 'public',
+    dmNotes: input.dmNotes?.trim() || undefined,
+    updatedAt: timestamp,
+  };
+  await targetDb.encounters.put(doc);
+  return doc;
+}
+
+export async function updateEncounter(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+  patch: Partial<Omit<EncounterDoc, 'id' | 'campaignId' | 'updatedAt'>>,
+): Promise<EncounterDoc | undefined> {
+  const existing = await targetDb.encounters.get(encounterId);
+  if (!existing) return undefined;
+  const updated: EncounterDoc = {
+    ...existing,
+    ...patch,
+    updatedAt: nowIso(),
+  };
+  await targetDb.encounters.put(updated);
+  return updated;
+}
+
+export async function duplicateEncounter(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+): Promise<EncounterDoc> {
+  const source = await targetDb.encounters.get(encounterId);
+  if (!source) {
+    throw new Error(`No se encontró el combate ${encounterId}.`);
+  }
+  const copy: EncounterDoc = {
+    ...structuredClone(source),
+    id: createId('enc'),
+    name: `${source.name} (Copia)`,
+    round: 1,
+    turnIndex: 0,
+    status: 'draft',
+    waves: source.waves.map((w) => ({
+      ...structuredClone(w),
+      id: createId('wave'),
+      deployed: false,
+      deployedAtRound: undefined,
+    })),
+    combatants: source.combatants.map((c) => ({
+      ...structuredClone(c),
+      id: createId('cmb'),
+      hpCurrent: c.hpMax,
+      hpTemp: 0,
+    })),
+    updatedAt: nowIso(),
+  };
+  await targetDb.encounters.put(copy);
+  return copy;
+}
+
+export async function deleteEncounter(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+): Promise<void> {
+  await targetDb.encounters.delete(encounterId);
+}
+
+export async function importPartyToEncounter(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+): Promise<EncounterDoc | undefined> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter) return undefined;
+
+  const chars = await targetDb.characters
+    .where('campaignId')
+    .equals(encounter.campaignId)
+    .filter((c) => c.kind === 'pc' || c.kind === 'companion')
+    .toArray();
+
+  const existingBySource = new Set(
+    encounter.combatants.map((c) => c.sourceCharacterId).filter((id): id is string => Boolean(id)),
+  );
+  const occupied = buildBlockedAndOccupiedSet(encounter);
+  const additions: EncounterCombatant[] = [];
+
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (existingBySource.has(ch.id)) continue;
+    const pos = findNearestFreeCell({
+      preferredX: 1,
+      preferredY: Math.min(encounter.gridRows - 1, 1 + i * 2),
+      footprint: 1,
+      cols: encounter.gridCols,
+      rows: encounter.gridRows,
+      blockedOrOccupied: occupied,
+    });
+    occupied.add(cellKey(pos.x, pos.y));
+    additions.push({
+      id: createId('cmb'),
+      sourceCharacterId: ch.id,
+      name: ch.name,
+      kind: ch.kind === 'pc' ? 'pc' : 'ally',
+      initiative: 0,
+      hpCurrent: ch.hitPoints.current,
+      hpMax: ch.hitPoints.max,
+      hpTemp: ch.hitPoints.temp,
+      armorClass: ch.armorClass,
+      conditions: [...ch.conditions],
+      isConcentrating: ch.conditions.includes('concentrating'),
+      visibility: ch.visibility,
+      creatureTypeLabel: `${ch.species} · ${ch.className} Nv.${ch.level}`,
+      size: ch.size ?? 'Medium',
+      speedFt: ch.speed,
+      initiativeMod: abilityModifier(ch.abilities.dex),
+      initiativeRollMode: 'normal',
+      gridX: pos.x,
+      gridY: pos.y,
+      cover: 'none',
+      attacks: (ch.weapons ?? []).map((w) => {
+        const mod = abilityModifier(ch.abilities[w.abilityUsed]);
+        return {
+          id: createId('atk'),
+          name: w.name,
+          attackBonus: mod + (w.isProficient ? ch.proficiencyBonus : 0) + w.attackBonusExtra,
+          reachOrRange: w.category.endsWith('ranged') ? 'A distancia' : '1,5 m',
+          damageDice: w.damageDice,
+          damageModifier: mod,
+          damageType: w.damageType,
+        };
+      }),
+    });
+  }
+
+  return await updateEncounter(targetDb, encounterId, {
+    combatants: [...encounter.combatants, ...additions],
+  });
+}
+
+export async function syncEncounterPcsToCharacters(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+): Promise<number> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter) return 0;
+  let updatedCount = 0;
+
+  await targetDb.transaction('rw', [targetDb.characters], async () => {
+    for (const c of encounter.combatants) {
+      if (!c.sourceCharacterId) continue;
+      const ch = await targetDb.characters.get(c.sourceCharacterId);
+      if (!ch) continue;
+      const nextConditions = c.isConcentrating
+        ? Array.from(new Set([...c.conditions, 'concentrating' as const]))
+        : c.conditions.filter((cond) => cond !== 'concentrating');
+      await targetDb.characters.update(ch.id, {
+        hitPoints: {
+          ...ch.hitPoints,
+          current: Math.max(0, Math.min(ch.hitPoints.max, c.hpCurrent)),
+          temp: Math.max(0, c.hpTemp),
+        },
+        conditions: nextConditions,
+        updatedAt: nowIso(),
+      });
+      updatedCount += 1;
+    }
+  });
+  return updatedCount;
+}
+
+export async function startEncounterCombat(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+  strategy: InitiativeStrategy = 'grouped',
+): Promise<EncounterDoc | undefined> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter) return undefined;
+
+  const groupRollCache = new Map<string, number>();
+  const rolled: EncounterCombatant[] = encounter.combatants.map((c) => {
+    let init: number;
+    if (strategy === 'grouped' && c.kind === 'monster') {
+      const groupKey = `${c.monsterTemplateId ?? c.name}:${c.initiativeRollMode}`;
+      const cached = groupRollCache.get(groupKey);
+      if (cached !== undefined) {
+        init = cached;
+      } else {
+        init = computeSingleInitiative(c, 'grouped');
+        groupRollCache.set(groupKey, init);
+      }
+    } else {
+      init = computeSingleInitiative(c, strategy);
+    }
+    return { ...c, initiative: init };
+  });
+
+  const sorted = rolled.toSorted((a, b) => {
+    if (b.initiative !== a.initiative) return b.initiative - a.initiative;
+    if (b.initiativeMod !== a.initiativeMod) return b.initiativeMod - a.initiativeMod;
+    return a.name.localeCompare(b.name);
+  });
+
+  return await updateEncounter(targetDb, encounterId, {
+    combatants: sorted,
+    status: 'active',
+    round: 1,
+    turnIndex: 0,
+  });
+}
+
+export async function advanceEncounterTurn(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+  step: 1 | -1,
+): Promise<EncounterDoc | undefined> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter || encounter.combatants.length === 0) return encounter;
+
+  const total = encounter.combatants.length;
+  let nextIndex = encounter.turnIndex + step;
+  let nextRound = encounter.round;
+
+  if (nextIndex >= total) {
+    nextIndex = 0;
+    nextRound += 1;
+  } else if (nextIndex < 0) {
+    if (nextRound > 1) {
+      nextRound -= 1;
+      nextIndex = total - 1;
+    } else {
+      nextIndex = 0;
+    }
+  }
+
+  return await updateEncounter(targetDb, encounterId, {
+    turnIndex: nextIndex,
+    round: nextRound,
+    status: 'active',
+  });
+}
+
+export async function deployEncounterWave(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+  waveId: string,
+  strategy: InitiativeStrategy = 'grouped',
+): Promise<{ encounter: EncounterDoc; spawnedCount: number } | undefined> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter) return undefined;
+  const wave = encounter.waves.find((w) => w.id === waveId);
+  if (!wave) return undefined;
+
+  const activeCombatantId = encounter.combatants[encounter.turnIndex]?.id;
+  const occupied = buildBlockedAndOccupiedSet(encounter);
+  const newCombatants: EncounterCombatant[] = [];
+  const groupRollCache = new Map<string, number>();
+
+  for (const m of wave.monsters) {
+    const qty = Math.max(1, m.quantity);
+    const footprint = GRID_CELLS_BY_SIZE[m.size];
+    for (let i = 0; i < qty; i += 1) {
+      const preferredX = m.spawnX ?? Math.max(1, encounter.gridCols - footprint - 1);
+      const preferredY = m.spawnY ?? Math.min(encounter.gridRows - footprint, 1 + i);
+      const pos = findNearestFreeCell({
+        preferredX,
+        preferredY,
+        footprint,
+        cols: encounter.gridCols,
+        rows: encounter.gridRows,
+        blockedOrOccupied: occupied,
+      });
+      for (let dy = 0; dy < footprint; dy += 1) {
+        for (let dx = 0; dx < footprint; dx += 1) {
+          occupied.add(cellKey(pos.x + dx, pos.y + dy));
+        }
+      }
+
+      const displayName = qty > 1 ? `${m.name} #${i + 1}` : m.name;
+      const draft: EncounterCombatant = {
+        id: createId('cmb'),
+        name: displayName,
+        kind: 'monster',
+        initiative: 0,
+        hpCurrent: m.hpMax,
+        hpMax: m.hpMax,
+        hpTemp: 0,
+        armorClass: m.armorClass,
+        conditions: [],
+        isConcentrating: false,
+        visibility: m.visibility,
+        monsterTemplateId: m.monsterTemplateId,
+        creatureTypeLabel: m.creatureTypeLabel,
+        size: m.size,
+        speedFt: m.speedFt,
+        initiativeMod: m.initiativeMod,
+        initiativeRollMode: 'normal',
+        challengeRating: m.challengeRating,
+        xpValue: m.xpValue,
+        gridX: pos.x,
+        gridY: pos.y,
+        cover: 'none',
+        attacks: structuredClone(m.attacks),
+        waveId: wave.id,
+      };
+
+      if (encounter.status === 'active') {
+        if (strategy === 'grouped') {
+          const gk = m.monsterTemplateId ?? m.name;
+          const cached = groupRollCache.get(gk);
+          if (cached !== undefined) {
+            draft.initiative = cached;
+          } else {
+            draft.initiative = computeSingleInitiative(draft, 'grouped');
+            groupRollCache.set(gk, draft.initiative);
+          }
+        } else {
+          draft.initiative = computeSingleInitiative(draft, strategy);
+        }
+      }
+
+      newCombatants.push(draft);
+    }
+  }
+
+  const combined = [...encounter.combatants, ...newCombatants];
+  const nextCombatants =
+    encounter.status === 'active'
+      ? combined.toSorted((a, b) => {
+          if (b.initiative !== a.initiative) return b.initiative - a.initiative;
+          if (b.initiativeMod !== a.initiativeMod) return b.initiativeMod - a.initiativeMod;
+          return a.name.localeCompare(b.name);
+        })
+      : combined;
+
+  const nextTurnIndex = activeCombatantId
+    ? Math.max(
+        0,
+        nextCombatants.findIndex((c) => c.id === activeCombatantId),
+      )
+    : encounter.turnIndex;
+
+  const nextWaves: EncounterWave[] = encounter.waves.map((w) =>
+    w.id === wave.id
+      ? { ...w, deployed: true, deployedAtRound: encounter.round }
+      : w,
+  );
+
+  const updated = await updateEncounter(targetDb, encounterId, {
+    combatants: nextCombatants,
+    waves: nextWaves,
+    turnIndex: nextTurnIndex,
+  });
+
+  if (!updated) return undefined;
+  return { encounter: updated, spawnedCount: newCombatants.length };
+}
+
+export async function applyCombatantHpDelta(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+  combatantId: string,
+  amount: number,
+  mode: 'damage' | 'heal' | 'temp',
+): Promise<{ encounter: EncounterDoc; concentrationDc: number | null } | undefined> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter) return undefined;
+  const amt = Math.max(0, Math.floor(amount));
+  let concentrationDc: number | null = null;
+
+  const nextCombatants = encounter.combatants.map((c) => {
+    if (c.id !== combatantId) return c;
+    if (mode === 'temp') {
+      return { ...c, hpTemp: Math.max(c.hpTemp, amt) };
+    }
+    if (mode === 'heal') {
+      const nextHp = Math.min(c.hpMax, c.hpCurrent + amt);
+      return {
+        ...c,
+        hpCurrent: nextHp,
+        deathSaves: nextHp > 0 ? undefined : c.deathSaves,
+      };
+    }
+    // damage: primero absorbe hpTemp, luego hpCurrent
+    const absorbed = Math.min(c.hpTemp, amt);
+    const remaining = amt - absorbed;
+    const nextHp = Math.max(0, c.hpCurrent - remaining);
+    if (amt > 0 && c.isConcentrating) {
+      concentrationDc = concentrationSaveDc(amt);
+    }
+    return {
+      ...c,
+      hpTemp: c.hpTemp - absorbed,
+      hpCurrent: nextHp,
+      deathSaves:
+        nextHp === 0 && c.kind === 'pc'
+          ? (c.deathSaves ?? { successes: 0, failures: 0 })
+          : c.deathSaves,
+    };
+  });
+
+  const updated = await updateEncounter(targetDb, encounterId, {
+    combatants: nextCombatants,
+  });
+  if (!updated) return undefined;
+  return { encounter: updated, concentrationDc };
+}
+
+export async function rollCombatDice(
+  targetDb: ArcanaVaultDB,
+  params: {
+    campaignId: string;
+    label: string;
+    expression: string;
+    mode?: InitiativeRollMode;
+    isSecretDmRoll?: boolean;
+    doubleDice?: boolean;
+  },
+): Promise<DiceRollDoc> {
+  const cleanExpr = params.expression.replace(/\s+/g, '').toLowerCase() || '1d20';
+  const mode: InitiativeRollMode = params.mode ?? 'normal';
+  const rolls: number[] = [];
+  let modifier = 0;
+  let total = 0;
+
+  // Caso ventaja/desventaja en 1d20+X
+  const singleD20Match = cleanExpr.match(/^1d20([+-]\d+)?$/);
+  if (singleD20Match && mode !== 'normal') {
+    const mod = singleD20Match[1] ? Number(singleD20Match[1]) : 0;
+    const { rolls: d20s, chosen } = rollD20WithMode(mode);
+    rolls.push(...d20s);
+    modifier = mod;
+    total = chosen + mod;
+  } else {
+    const termRegex = /([+-]?)(\d+d\d+|\d+)/g;
+    let match: RegExpExecArray | null = termRegex.exec(cleanExpr);
+    while (match !== null) {
+      const sign = match[1] === '-' ? -1 : 1;
+      const token = match[2];
+      if (token.includes('d')) {
+        const [cntStr, sidesStr] = token.split('d');
+        const baseCount = Math.max(1, Math.min(30, Number(cntStr)));
+        const count = params.doubleDice ? baseCount * 2 : baseCount;
+        const sides = Math.max(2, Math.min(100, Number(sidesStr)));
+        for (let i = 0; i < count; i += 1) {
+          const val = Math.floor(Math.random() * sides) + 1;
+          rolls.push(sign * val);
+          total += sign * val;
+        }
+      } else {
+        const num = sign * Number(token);
+        modifier += num;
+        total += num;
+      }
+      match = termRegex.exec(cleanExpr);
+    }
+    if (rolls.length === 0 && modifier === 0) {
+      const fallback = Math.floor(Math.random() * 20) + 1;
+      rolls.push(fallback);
+      total = fallback;
+    }
+  }
+
+  const rollDoc: DiceRollDoc = {
+    id: createId('roll'),
+    campaignId: params.campaignId,
+    label: params.label,
+    expression: params.doubleDice ? `${cleanExpr} (CRÍTICO)` : cleanExpr,
+    mode,
+    rolls,
+    modifier,
+    total,
+    isSecretDmRoll: params.isSecretDmRoll ?? false,
+    createdAt: nowIso(),
+  };
+  await targetDb.diceLogs.put(rollDoc);
+  return rollDoc;
 }

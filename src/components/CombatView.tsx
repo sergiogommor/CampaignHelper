@@ -1,0 +1,1866 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Box,
+  Copy,
+  Dices,
+  Eye,
+  EyeOff,
+  Heart,
+  Layers,
+  Lock,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Shield,
+  Swords,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import {
+  type CharacterDoc,
+  type CombatantAttack,
+  type Condition,
+  type CoverLevel,
+  type CreatureGridSize,
+  type DiceRollDoc,
+  type EncounterCombatant,
+  type EncounterDoc,
+  type EncounterTerrainItem,
+  type EncounterWave,
+  type EncounterWaveMonster,
+  type InitiativeRollMode,
+  type MapTheme,
+  type TerrainColorTone,
+  type TerrainDirection,
+  type TerrainKind,
+  type TerrainShape,
+  type Visibility,
+  CONDITION_LABELS,
+  COVER_AC_BONUS,
+  COVER_LEVEL_LABELS,
+  CREATURE_GRID_SIZE_LABELS,
+  GRID_CELLS_BY_SIZE,
+  MAP_THEME_LABELS,
+  TERRAIN_DIRECTION_LABELS,
+  TERRAIN_KIND_LABELS,
+  TERRAIN_SHAPE_LABELS,
+  formatModifier,
+} from '../domain/schemas.ts';
+import { cellKey, columnLabel, findNearestFreeCell, getCombatantOccupiedCells, getTerrainOccupiedCells, isBloodied, isEntityHiddenByFog } from '../domain/tacticalGrid.ts';
+import {
+  MONSTERS_2024_COMPENDIUM,
+  evaluateEncounterDifficulty2024,
+  type MonsterTemplate,
+} from '../data/monsters2024.ts';
+import {
+  type InitiativeStrategy,
+  advanceEncounterTurn,
+  applyCombatantHpDelta,
+  createEncounter,
+  createId,
+  db,
+  deleteEncounter,
+  deployEncounterWave,
+  duplicateEncounter,
+  importPartyToEncounter,
+  rollCombatDice,
+  startEncounterCombat,
+  syncEncounterPcsToCharacters,
+  updateEncounter,
+} from '../db/database.ts';
+import { TacticalBattleGrid, type GridTool } from './TacticalBattleGrid.tsx';
+
+interface CombatViewProps {
+  campaignId: string;
+  encounters: EncounterDoc[];
+  characters: CharacterDoc[];
+  diceLogs: DiceRollDoc[];
+  isDm: boolean;
+  hideDmSecrets: boolean;
+  onNotify: (msg: string) => void;
+}
+
+type SideTab = 'initiative' | 'waves' | 'terrain' | 'dice';
+
+const CONDITION_KEYS = Object.keys(CONDITION_LABELS) as Condition[];
+const QUICK_CONDITIONS: Condition[] = [
+  'poisoned',
+  'stunned',
+  'prone',
+  'restrained',
+  'frightened',
+  'invisible',
+  'paralyzed',
+  'charmed',
+];
+
+const STATUS_LABELS: Readonly<Record<EncounterDoc['status'], string>> = {
+  draft: 'Preparado',
+  active: 'En combate',
+  resolved: 'Resuelto',
+};
+
+export function CombatView({
+  campaignId,
+  encounters,
+  characters,
+  diceLogs,
+  isDm,
+  hideDmSecrets,
+  onNotify,
+}: CombatViewProps) {
+  const canEdit = isDm && !hideDmSecrets;
+
+  const visibleEncounters = useMemo(
+    () =>
+      encounters
+        .filter((e) => !hideDmSecrets || e.visibility === 'public')
+        .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [encounters, hideDmSecrets],
+  );
+
+  const [selectedEncId, setSelectedEncId] = useState<string | null>(null);
+  const activeEncounter =
+    visibleEncounters.find((e) => e.id === selectedEncId) ?? visibleEncounters[0] ?? null;
+
+  const [showNewForm, setShowNewForm] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newSummary, setNewSummary] = useState('');
+  const [newCols, setNewCols] = useState(16);
+  const [newRows, setNewRows] = useState(12);
+  const [newTheme, setNewTheme] = useState<MapTheme>('dungeon');
+  const [newFog, setNewFog] = useState(false);
+  const [newVis, setNewVis] = useState<Visibility>('public');
+
+  const [activeTool, setActiveTool] = useState<GridTool>('select');
+  const [fogBrushSize, setFogBrushSize] = useState<1 | 3 | 5>(3);
+  const [selectedCombatantId, setSelectedCombatantId] = useState<string | null>(null);
+  const [selectedTerrainId, setSelectedTerrainId] = useState<string | null>(null);
+  const [sideTab, setSideTab] = useState<SideTab>('initiative');
+  const [initStrategy, setInitStrategy] = useState<InitiativeStrategy>('grouped');
+
+  // Estado de ajuste rápido de PG y alerta de Concentración
+  const [hpInput, setHpInput] = useState<number>(5);
+  const [concAlert, setConcAlert] = useState<{ name: string; dc: number } | null>(null);
+
+  // Estado de pestaña Monstruos y Oleadas
+  const [monsterQuery, setMonsterQuery] = useState('');
+  const [monsterQty, setMonsterQty] = useState(1);
+  const [spawnTarget, setSpawnTarget] = useState<string>('board'); // 'board' | waveId
+  const [newWaveName, setNewWaveName] = useState('');
+  const [newWaveTrigger, setNewWaveTrigger] = useState('');
+
+  const [customMonName, setCustomMonName] = useState('');
+  const [customMonHp, setCustomMonHp] = useState(20);
+  const [customMonAc, setCustomMonAc] = useState(13);
+  const [customMonInit, setCustomMonInit] = useState(1);
+  const [customMonSize, setCustomMonSize] = useState<CreatureGridSize>('Medium');
+  const [customMonXp, setCustomMonXp] = useState(100);
+  const [customMonAtkName, setCustomMonAtkName] = useState('Golpe');
+  const [customMonAtkBonus, setCustomMonAtkBonus] = useState(4);
+  const [customMonAtkDmg, setCustomMonAtkDmg] = useState('1d6');
+
+  // Estado de pestaña Terreno y Formas
+  const [terName, setTerName] = useState('Pilar de piedra');
+  const [terKind, setTerKind] = useState<TerrainKind>('obstacle');
+  const [terShape, setTerShape] = useState<TerrainShape>('single');
+  const [terWidth, setTerWidth] = useState(2);
+  const [terHeight, setTerHeight] = useState(2);
+  const [terRadius, setTerRadius] = useState(2);
+  const [terLength, setTerLength] = useState(4);
+  const [terDirection, setTerDirection] = useState<TerrainDirection>('east');
+  const [terCover, setTerCover] = useState<CoverLevel>('half');
+  const [terBlocks, setTerBlocks] = useState(true);
+  const [terDifficult, setTerDifficult] = useState(false);
+  const [terTone, setTerTone] = useState<TerrainColorTone>('stone');
+  const [terDesc, setTerDesc] = useState('');
+  const [terDmNotes, setTerDmNotes] = useState('');
+  const [terVis, setTerVis] = useState<Visibility>('public');
+
+  // Estado de pestaña Dados
+  const [diceExpr, setDiceExpr] = useState('1d20+5');
+  const [diceLabel, setDiceLabel] = useState('Tirada libre');
+  const [diceMode, setDiceMode] = useState<InitiativeRollMode>('normal');
+  const [diceSecret, setDiceSecret] = useState(false);
+
+  const filteredMonsters = useMemo(() => {
+    const q = monsterQuery.trim().toLowerCase();
+    if (!q) return MONSTERS_2024_COMPENDIUM;
+    return MONSTERS_2024_COMPENDIUM.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        m.creatureTypeLabel.toLowerCase().includes(q) ||
+        m.challengeRating.toLowerCase().includes(q),
+    );
+  }, [monsterQuery]);
+
+  const fogSet = useMemo(
+    () => new Set(activeEncounter?.fogCells ?? []),
+    [activeEncounter?.fogCells],
+  );
+
+  const visibleCombatants = useMemo(() => {
+    if (!activeEncounter) return [];
+    return activeEncounter.combatants.filter((c) => {
+      if (!hideDmSecrets) return true;
+      if (c.visibility !== 'public') return false;
+      const cells = getCombatantOccupiedCells(c);
+      return !isEntityHiddenByFog(cells, activeEncounter.fogEnabled, fogSet);
+    });
+  }, [activeEncounter, hideDmSecrets, fogSet]);
+
+  const difficultyEval = useMemo(() => {
+    if (!activeEncounter) return null;
+    const partyLevels = characters
+      .filter((ch) => ch.kind === 'pc')
+      .map((ch) => ch.level);
+    const activeXp = activeEncounter.combatants
+      .filter((c) => c.kind === 'monster')
+      .reduce((sum, c) => sum + (c.xpValue ?? 0), 0);
+    const waveXp = activeEncounter.waves
+      .filter((w) => !w.deployed)
+      .reduce(
+        (sum, w) =>
+          sum + w.monsters.reduce((ws, m) => ws + (m.xpValue ?? 0) * m.quantity, 0),
+        0,
+      );
+    return {
+      active: evaluateEncounterDifficulty2024(partyLevels, activeXp),
+      totalWithWaves: evaluateEncounterDifficulty2024(partyLevels, activeXp + waveXp),
+      waveXp,
+    };
+  }, [activeEncounter, characters]);
+
+  const visibleDiceLogs = useMemo(
+    () =>
+      diceLogs
+        .filter((r) => !hideDmSecrets || !r.isSecretDmRoll)
+        .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 30),
+    [diceLogs, hideDmSecrets],
+  );
+
+  const handleCreateEncounter = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    const created = await createEncounter(db, {
+      campaignId,
+      name: newName,
+      summary: newSummary,
+      gridCols: newCols,
+      gridRows: newRows,
+      mapTheme: newTheme,
+      fogEnabled: newFog,
+      visibility: newVis,
+    });
+    setSelectedEncId(created.id);
+    setNewName('');
+    setNewSummary('');
+    setShowNewForm(false);
+    onNotify(`Combate "${created.name}" creado y listo para preparar.`);
+  };
+
+  const handleMoveCombatant = async (combatantId: string, x: number, y: number) => {
+    if (!activeEncounter) return;
+    const nextCombatants = activeEncounter.combatants.map((c) =>
+      c.id === combatantId ? { ...c, gridX: x, gridY: y } : c,
+    );
+    await updateEncounter(db, activeEncounter.id, { combatants: nextCombatants });
+  };
+
+  const handlePlaceTerrainAt = async (x: number, y: number) => {
+    if (!activeEncounter || !canEdit) return;
+    let endX: number | undefined;
+    let endY: number | undefined;
+    if (terShape === 'line') {
+      if (terDirection === 'east') {
+        endX = Math.min(activeEncounter.gridCols - 1, x + terLength - 1);
+        endY = y;
+      } else if (terDirection === 'west') {
+        endX = Math.max(0, x - terLength + 1);
+        endY = y;
+      } else if (terDirection === 'south') {
+        endX = x;
+        endY = Math.min(activeEncounter.gridRows - 1, y + terLength - 1);
+      } else {
+        endX = x;
+        endY = Math.max(0, y - terLength + 1);
+      }
+    }
+
+    const newItem: EncounterTerrainItem = {
+      id: createId('ter'),
+      name: terName.trim() || TERRAIN_KIND_LABELS[terKind],
+      kind: terKind,
+      shape: terShape,
+      x,
+      y,
+      width: Math.max(1, terWidth),
+      height: Math.max(1, terHeight),
+      radius: Math.max(1, terRadius),
+      endX,
+      endY,
+      length: Math.max(1, terLength),
+      direction: terDirection,
+      description: terDesc.trim(),
+      dmNotes: terDmNotes.trim() || undefined,
+      cover: terCover,
+      blocksMovement: terBlocks,
+      isDifficultTerrain: terDifficult,
+      colorTone: terTone,
+      visibility: terVis,
+    };
+
+    await updateEncounter(db, activeEncounter.id, {
+      terrain: [...activeEncounter.terrain, newItem],
+    });
+    setSelectedTerrainId(newItem.id);
+    onNotify(`"${newItem.name}" colocado en ${columnLabel(x)}${y + 1}.`);
+  };
+
+  const handleAddMonster = async (tpl: MonsterTemplate) => {
+    if (!activeEncounter || !canEdit) return;
+    const qty = Math.max(1, Math.min(10, monsterQty));
+    const attacks: CombatantAttack[] = tpl.attacks.map((a) => ({
+      ...a,
+      id: createId('atk'),
+    }));
+
+    if (spawnTarget !== 'board') {
+      const targetWave = activeEncounter.waves.find((w) => w.id === spawnTarget);
+      if (!targetWave) return;
+      const waveMon: EncounterWaveMonster = {
+        id: createId('wm'),
+        name: tpl.name,
+        monsterTemplateId: tpl.id,
+        creatureTypeLabel: tpl.creatureTypeLabel,
+        size: tpl.size,
+        hpMax: tpl.hpMax,
+        armorClass: tpl.armorClass,
+        speedFt: tpl.speedFt,
+        initiativeMod: tpl.initiativeMod,
+        challengeRating: tpl.challengeRating,
+        xpValue: tpl.xpValue,
+        quantity: qty,
+        spawnX: Math.max(1, activeEncounter.gridCols - 3),
+        spawnY: Math.min(activeEncounter.gridRows - 2, 2 + targetWave.monsters.length * 2),
+        visibility: 'public',
+        attacks,
+      };
+      const nextWaves = activeEncounter.waves.map((w) =>
+        w.id === spawnTarget ? { ...w, monsters: [...w.monsters, waveMon] } : w,
+      );
+      await updateEncounter(db, activeEncounter.id, { waves: nextWaves });
+      onNotify(`${qty}× ${tpl.name} añadido a "${targetWave.name}".`);
+      return;
+    }
+
+    // Colocar directamente en el tablero
+    const occupied = new Set<string>();
+    for (const t of activeEncounter.terrain) {
+      if (!t.blocksMovement) continue;
+      for (const p of getTerrainOccupiedCells(t, activeEncounter.gridCols, activeEncounter.gridRows)) {
+        occupied.add(cellKey(p.x, p.y));
+      }
+    }
+    for (const c of activeEncounter.combatants) {
+      for (const p of getCombatantOccupiedCells(c)) {
+        occupied.add(cellKey(p.x, p.y));
+      }
+    }
+
+    const footprint = GRID_CELLS_BY_SIZE[tpl.size];
+    const additions: EncounterCombatant[] = [];
+    for (let i = 0; i < qty; i += 1) {
+      const pos = findNearestFreeCell({
+        preferredX: Math.max(1, activeEncounter.gridCols - footprint - 2),
+        preferredY: Math.min(activeEncounter.gridRows - footprint, 1 + i * footprint),
+        footprint,
+        cols: activeEncounter.gridCols,
+        rows: activeEncounter.gridRows,
+        blockedOrOccupied: occupied,
+      });
+      for (let dy = 0; dy < footprint; dy += 1) {
+        for (let dx = 0; dx < footprint; dx += 1) {
+          occupied.add(cellKey(pos.x + dx, pos.y + dy));
+        }
+      }
+      additions.push({
+        id: createId('cmb'),
+        name: qty > 1 ? `${tpl.name} #${i + 1}` : tpl.name,
+        kind: 'monster',
+        initiative: 0,
+        hpCurrent: tpl.hpMax,
+        hpMax: tpl.hpMax,
+        hpTemp: 0,
+        armorClass: tpl.armorClass,
+        conditions: [],
+        isConcentrating: false,
+        visibility: 'public',
+        monsterTemplateId: tpl.id,
+        creatureTypeLabel: tpl.creatureTypeLabel,
+        size: tpl.size,
+        speedFt: tpl.speedFt,
+        initiativeMod: tpl.initiativeMod,
+        initiativeRollMode: 'normal',
+        challengeRating: tpl.challengeRating,
+        xpValue: tpl.xpValue,
+        gridX: pos.x,
+        gridY: pos.y,
+        cover: 'none',
+        attacks: structuredClone(attacks),
+        dmNotes: tpl.notes,
+      });
+    }
+
+    await updateEncounter(db, activeEncounter.id, {
+      combatants: [...activeEncounter.combatants, ...additions],
+    });
+    onNotify(`${qty}× ${tpl.name} añadido al mapa.`);
+  };
+
+  const handleAddCustomMonster = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!customMonName.trim() || !activeEncounter) return;
+    const tpl: MonsterTemplate = {
+      id: `custom_${Date.now()}`,
+      name: customMonName.trim(),
+      creatureTypeLabel: 'Personalizado',
+      size: customMonSize,
+      armorClass: customMonAc,
+      hpMax: customMonHp,
+      speedFt: 30,
+      speedText: '30 pies',
+      initiativeMod: customMonInit,
+      challengeRating: '?',
+      xpValue: customMonXp,
+      attacks: [
+        {
+          name: customMonAtkName.trim() || 'Ataque',
+          attackBonus: customMonAtkBonus,
+          reachOrRange: '1,5 m',
+          damageDice: customMonAtkDmg.trim() || '1d6',
+          damageModifier: 2,
+          damageType: 'cortante',
+        },
+      ],
+    };
+    await handleAddMonster(tpl);
+    setCustomMonName('');
+  };
+
+  const handleCreateWave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeEncounter || !newWaveName.trim()) return;
+    const nextOrder =
+      activeEncounter.waves.length > 0
+        ? Math.max(...activeEncounter.waves.map((w) => w.order)) + 1
+        : 2;
+    const wave: EncounterWave = {
+      id: createId('wave'),
+      name: newWaveName.trim(),
+      order: nextOrder,
+      triggerNote: newWaveTrigger.trim(),
+      deployed: false,
+      monsters: [],
+    };
+    await updateEncounter(db, activeEncounter.id, {
+      waves: [...activeEncounter.waves, wave],
+    });
+    setSpawnTarget(wave.id);
+    setNewWaveName('');
+    setNewWaveTrigger('');
+    onNotify(`Oleada "${wave.name}" preparada.`);
+  };
+
+  const handleHpAction = async (
+    combatant: EncounterCombatant,
+    mode: 'damage' | 'heal' | 'temp',
+  ) => {
+    if (!activeEncounter) return;
+    const res = await applyCombatantHpDelta(db, activeEncounter.id, combatant.id, hpInput, mode);
+    if (res?.concentrationDc !== null && res?.concentrationDc !== undefined) {
+      setConcAlert({ name: combatant.name, dc: res.concentrationDc });
+      onNotify(
+        `¡Concentración! ${combatant.name} debe superar salvación CON CD ${res.concentrationDc}.`,
+      );
+    }
+  };
+
+  const handleToggleCondition = async (combatant: EncounterCombatant, cond: Condition) => {
+    if (!activeEncounter) return;
+    const has = combatant.conditions.includes(cond);
+    const nextConditions = has
+      ? combatant.conditions.filter((c) => c !== cond)
+      : [...combatant.conditions, cond];
+    const nextCombatants = activeEncounter.combatants.map((c) =>
+      c.id === combatant.id
+        ? {
+            ...c,
+            conditions: nextConditions,
+            isConcentrating: cond === 'concentrating' ? !has : c.isConcentrating,
+          }
+        : c,
+    );
+    await updateEncounter(db, activeEncounter.id, { combatants: nextCombatants });
+  };
+
+  const handleAttackRoll = async (
+    combatant: EncounterCombatant,
+    atk: CombatantAttack,
+    kind: 'attack' | 'damage' | 'crit',
+  ) => {
+    if (kind === 'attack') {
+      const expr =
+        atk.attackBonus >= 0 ? `1d20+${atk.attackBonus}` : `1d20${atk.attackBonus}`;
+      const roll = await rollCombatDice(db, {
+        campaignId,
+        label: `${combatant.name} · Ataque ${atk.name}`,
+        expression: expr,
+        mode: diceMode,
+        isSecretDmRoll: canEdit && diceSecret,
+      });
+      onNotify(`${roll.label}: ${roll.total} ([${roll.rolls.join(', ')}] ${formatModifier(roll.modifier)})`);
+      return;
+    }
+
+    const parts = [atk.damageDice];
+    if (atk.extraDamageDice) parts.push(atk.extraDamageDice);
+    const modSuffix =
+      atk.damageModifier > 0
+        ? `+${atk.damageModifier}`
+        : atk.damageModifier < 0
+          ? `${atk.damageModifier}`
+          : '';
+    const roll = await rollCombatDice(db, {
+      campaignId,
+      label: `${combatant.name} · Daño ${atk.name} (${atk.damageType}${
+        atk.extraDamageType ? ` + ${atk.extraDamageType}` : ''
+      })`,
+      expression: `${parts.join('+')}${modSuffix}`,
+      doubleDice: kind === 'crit',
+      isSecretDmRoll: canEdit && diceSecret,
+    });
+    onNotify(`${roll.label}: ${roll.total}`);
+  };
+
+  const handleFreeDiceRoll = async (e: FormEvent) => {
+    e.preventDefault();
+    const roll = await rollCombatDice(db, {
+      campaignId,
+      label: diceLabel.trim() || 'Tirada de combate',
+      expression: diceExpr,
+      mode: diceMode,
+      isSecretDmRoll: canEdit && diceSecret,
+    });
+    onNotify(`${roll.label}: ${roll.total} (${roll.expression})`);
+  };
+
+  const activeTurnCombatant = activeEncounter?.combatants[activeEncounter.turnIndex] ?? null;
+
+  return (
+    <div className="space-y-5">
+      {/* Cabecera del módulo de combate y selector de combates preparados */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 font-display text-2xl font-bold text-text-primary">
+            <Swords className="h-6 w-6 text-gold" aria-hidden="true" />
+            Combate Táctico y Cuadrícula
+          </h1>
+          <p className="mt-1 text-sm text-text-muted">
+            Prepara múltiples encuentros con oleadas, obstáculos con formas y descripciones, niebla de guerra y reglas D&amp;D 2024 (Sorpresa, Maltrecho, Cobertura y Concentración).
+          </p>
+        </div>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => setShowNewForm((prev) => !prev)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gold px-4 text-sm font-semibold text-[#11131a] hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nuevo Combate
+          </button>
+        ) : null}
+      </div>
+
+      {/* Formulario nuevo combate */}
+      {showNewForm && canEdit ? (
+        <form
+          onSubmit={(e) => void handleCreateEncounter(e)}
+          className="space-y-3 rounded-2xl border border-gold/40 bg-surface p-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="enc-new-name" className="mb-1 block text-xs font-medium">
+                Nombre del combate
+              </label>
+              <input
+                id="enc-new-name"
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ej. Cámara del Guardián, Emboscada en el bosque..."
+                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="enc-new-vis" className="mb-1 block text-xs font-medium">
+                Visibilidad
+              </label>
+              <select
+                id="enc-new-vis"
+                value={newVis}
+                onChange={(e) => setNewVis(e.target.value as Visibility)}
+                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+              >
+                <option value="public">Visible (al exportar a jugadores)</option>
+                <option value="dm_only">Oculto · Solo DM</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div>
+              <label htmlFor="enc-new-cols" className="mb-1 block text-xs font-medium">
+                Columnas (6–40)
+              </label>
+              <input
+                id="enc-new-cols"
+                type="number"
+                min={6}
+                max={40}
+                value={newCols}
+                onChange={(e) => setNewCols(Math.max(6, Math.min(40, Number(e.target.value) || 16)))}
+                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="enc-new-rows" className="mb-1 block text-xs font-medium">
+                Filas (6–30)
+              </label>
+              <input
+                id="enc-new-rows"
+                type="number"
+                min={6}
+                max={30}
+                value={newRows}
+                onChange={(e) => setNewRows(Math.max(6, Math.min(30, Number(e.target.value) || 12)))}
+                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="enc-new-theme" className="mb-1 block text-xs font-medium">
+                Tema del mapa
+              </label>
+              <select
+                id="enc-new-theme"
+                value={newTheme}
+                onChange={(e) => setNewTheme(e.target.value as MapTheme)}
+                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+              >
+                {(Object.keys(MAP_THEME_LABELS) as MapTheme[]).map((t) => (
+                  <option key={t} value={t}>
+                    {MAP_THEME_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 self-end rounded-lg border border-subtle bg-elevated px-3 py-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={newFog}
+                onChange={(e) => setNewFog(e.target.checked)}
+                className="h-4 w-4 rounded"
+              />
+              <span>Activar niebla</span>
+            </label>
+          </div>
+
+          <div>
+            <label htmlFor="enc-new-summary" className="mb-1 block text-xs font-medium">
+              Resumen táctico (opcional)
+            </label>
+            <textarea
+              id="enc-new-summary"
+              rows={2}
+              value={newSummary}
+              onChange={(e) => setNewSummary(e.target.value)}
+              placeholder="Condiciones de iluminación, objetivos o pistas..."
+              className="w-full rounded-lg border border-subtle bg-canvas p-2.5 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowNewForm(false)}
+              className="min-h-9 rounded-lg border border-subtle px-3 text-xs text-text-muted"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-9 rounded-lg bg-gold px-4 text-xs font-semibold text-[#11131a]"
+            >
+              Crear Combate
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {/* Selector de combates preparados */}
+      {visibleEncounters.length === 0 ? (
+        <div className="rounded-2xl border border-subtle bg-surface p-8 text-center">
+          <Swords className="mx-auto h-8 w-8 text-gold" aria-hidden="true" />
+          <p className="mt-3 text-sm text-text-muted">
+            {canEdit
+              ? 'No hay combates preparados en esta campaña. Pulsa "Nuevo Combate" para crear tu primer mapa táctico con oleadas y niebla.'
+              : 'El Dungeon Master todavía no ha compartido ningún combate público.'}
+          </p>
+        </div>
+      ) : activeEncounter ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleEncounters.map((enc) => {
+              const selected = enc.id === activeEncounter.id;
+              return (
+                <button
+                  key={enc.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setSelectedEncId(enc.id);
+                    setSelectedCombatantId(null);
+                    setSelectedTerrainId(null);
+                  }}
+                  className={`inline-flex min-h-9 items-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors ${
+                    selected
+                      ? 'border-gold bg-gold/15 text-gold'
+                      : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  <span>{enc.name}</span>
+                  <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px]">
+                    {STATUS_LABELS[enc.status]}
+                  </span>
+                  {enc.visibility === 'dm_only' ? (
+                    <Lock className="h-3 w-3 text-crimson" aria-hidden="true" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Barra de control del combate activo */}
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-subtle bg-surface p-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-xl font-bold text-text-primary">
+                  {activeEncounter.name}
+                </h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    activeEncounter.status === 'active'
+                      ? 'bg-crimson/20 text-crimson'
+                      : activeEncounter.status === 'resolved'
+                        ? 'bg-emerald/20 text-emerald'
+                        : 'bg-elevated text-text-muted'
+                  }`}
+                >
+                  {STATUS_LABELS[activeEncounter.status]} · Ronda {activeEncounter.round}
+                </span>
+                {difficultyEval && canEdit ? (
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      difficultyEval.active.tone === 'crimson'
+                        ? 'border-crimson/40 bg-crimson/10 text-crimson'
+                        : difficultyEval.active.tone === 'gold'
+                          ? 'border-gold/40 bg-gold/10 text-gold'
+                          : difficultyEval.active.tone === 'emerald'
+                            ? 'border-emerald/40 bg-emerald/10 text-emerald'
+                            : 'border-subtle bg-elevated text-text-muted'
+                    }`}
+                  >
+                    Dificultad DMG 2024: {difficultyEval.active.label} ({difficultyEval.active.monsterXp} PX
+                    {difficultyEval.waveXp > 0 ? ` + ${difficultyEval.waveXp} oleadas` : ''})
+                  </span>
+                ) : null}
+              </div>
+              {activeEncounter.summary ? (
+                <p className="mt-1 text-xs text-text-muted">{activeEncounter.summary}</p>
+              ) : null}
+              {activeTurnCombatant && activeEncounter.status === 'active' ? (
+                <p className="mt-1 text-xs font-semibold text-gold">
+                  Turno actual: {activeTurnCombatant.name} (Iniciativa {activeTurnCombatant.initiative})
+                </p>
+              ) : null}
+            </div>
+
+            {canEdit ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void importPartyToEncounter(db, activeEncounter.id).then(() =>
+                      onNotify('Personajes del grupo añadidos al combate.'),
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  Cargar PJ
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void syncEncounterPcsToCharacters(db, activeEncounter.id).then((n) =>
+                      onNotify(`PG y condiciones guardados en ${n} ficha(s) de personaje.`),
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-2.5 text-xs text-emerald hover:bg-emerald/20"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Guardar PG en fichas
+                </button>
+                <select
+                  aria-label="Modo de iniciativa 2024"
+                  value={initStrategy}
+                  onChange={(e) => setInitStrategy(e.target.value as InitiativeStrategy)}
+                  className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                >
+                  <option value="grouped">Inic. agrupada (2024)</option>
+                  <option value="individual">Inic. individual</option>
+                  <option value="fixed">Fija (10 + DES)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void startEncounterCombat(db, activeEncounter.id, initStrategy).then(() =>
+                      onNotify('¡Combate iniciado! Iniciativa ordenada.'),
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a]"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Iniciar / Retirar Inic.
+                </button>
+                <button
+                  type="button"
+                  aria-label="Turno anterior"
+                  onClick={() => void advanceEncounterTurn(db, activeEncounter.id, -1)}
+                  className="inline-flex min-h-9 items-center rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void advanceEncounterTurn(db, activeEncounter.id, 1)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gold/50 bg-gold/15 px-3 text-xs font-semibold text-gold hover:bg-gold/25"
+                >
+                  Siguiente turno
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cambiar visibilidad del combate"
+                  onClick={() =>
+                    void updateEncounter(db, activeEncounter.id, {
+                      visibility: activeEncounter.visibility === 'public' ? 'dm_only' : 'public',
+                    })
+                  }
+                  className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium ${
+                    activeEncounter.visibility === 'dm_only'
+                      ? 'bg-crimson/20 text-crimson'
+                      : 'bg-emerald/15 text-emerald'
+                  }`}
+                >
+                  {activeEncounter.visibility === 'dm_only' ? (
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {activeEncounter.visibility === 'dm_only' ? 'Solo DM' : 'Visible'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Duplicar combate"
+                  onClick={() =>
+                    void duplicateEncounter(db, activeEncounter.id).then((copy) => {
+                      setSelectedEncId(copy.id);
+                      onNotify(`Combate duplicado: "${copy.name}".`);
+                    })
+                  }
+                  className="inline-flex min-h-9 items-center rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Eliminar combate"
+                  onClick={() => {
+                    if (window.confirm(`¿Eliminar el combate "${activeEncounter.name}"?`)) {
+                      void deleteEncounter(db, activeEncounter.id);
+                      setSelectedEncId(null);
+                    }
+                  }}
+                  className="inline-flex min-h-9 items-center rounded-lg border border-crimson/40 bg-crimson/10 px-2.5 text-xs text-crimson"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+          </section>
+
+          {/* Alerta interactiva de Salvación de Concentración */}
+          {concAlert ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-arcane bg-arcane/15 px-4 py-2.5 text-sm text-arcane"
+            >
+              <span>
+                <strong>¡Tirada de Concentración!</strong> {concAlert.name} debe superar salvación de Constitución <strong>CD {concAlert.dc}</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => setConcAlert(null)}
+                className="rounded border border-arcane/50 px-2.5 py-1 text-xs font-medium hover:bg-arcane/20"
+              >
+                Entendido
+              </button>
+            </div>
+          ) : null}
+
+          {/* Layout principal: Cuadrícula táctica + Panel lateral */}
+          <div className="grid gap-5 xl:grid-cols-12">
+            <div className="min-w-0 xl:col-span-7">
+              <TacticalBattleGrid
+                encounter={activeEncounter}
+                isDm={isDm}
+                hideDmSecrets={hideDmSecrets}
+                activeTool={activeTool}
+                onChangeTool={setActiveTool}
+                fogBrushSize={fogBrushSize}
+                onChangeFogBrushSize={setFogBrushSize}
+                selectedCombatantId={selectedCombatantId}
+                onSelectCombatant={setSelectedCombatantId}
+                selectedTerrainId={selectedTerrainId}
+                onSelectTerrain={setSelectedTerrainId}
+                onMoveCombatant={(id, x, y) => void handleMoveCombatant(id, x, y)}
+                onPlaceTerrainAt={(x, y) => void handlePlaceTerrainAt(x, y)}
+                onUpdateFogCells={(nextCells, nextEnabled) =>
+                  void updateEncounter(db, activeEncounter.id, {
+                    fogCells: nextCells,
+                    ...(nextEnabled !== undefined ? { fogEnabled: nextEnabled } : {}),
+                  })
+                }
+                onDeleteTerrain={(terId) =>
+                  void updateEncounter(db, activeEncounter.id, {
+                    terrain: activeEncounter.terrain.filter((t) => t.id !== terId),
+                  })
+                }
+                onToggleTerrainVisibility={(terId) =>
+                  void updateEncounter(db, activeEncounter.id, {
+                    terrain: activeEncounter.terrain.map((t) =>
+                      t.id === terId
+                        ? { ...t, visibility: t.visibility === 'public' ? 'dm_only' : 'public' }
+                        : t,
+                    ),
+                  })
+                }
+                onUpdateTerrainDescription={(terId, description, dmNotes) =>
+                  void updateEncounter(db, activeEncounter.id, {
+                    terrain: activeEncounter.terrain.map((t) =>
+                      t.id === terId ? { ...t, description, dmNotes } : t,
+                    ),
+                  })
+                }
+                onNotify={onNotify}
+              />
+            </div>
+
+            {/* Panel lateral con pestañas */}
+            <aside className="flex flex-col rounded-2xl border border-subtle bg-surface p-4 xl:col-span-5">
+              <div role="tablist" aria-label="Paneles de combate" className="mb-3 flex flex-wrap gap-1.5 border-b border-subtle pb-2.5">
+                {(
+                  [
+                    { id: 'initiative' as const, label: `Iniciativa (${visibleCombatants.length})`, icon: Shield, dmOnly: false },
+                    { id: 'waves' as const, label: `Monstruos y Oleadas (${activeEncounter.waves.filter((w) => !w.deployed).length})`, icon: Layers, dmOnly: true },
+                    { id: 'terrain' as const, label: 'Terreno y Formas', icon: Box, dmOnly: true },
+                    { id: 'dice' as const, label: 'Dados', icon: Dices, dmOnly: false },
+                  ]
+                )
+                  .filter((t) => !t.dmOnly || canEdit)
+                  .map((tab) => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={sideTab === tab.id}
+                        onClick={() => {
+                          setSideTab(tab.id);
+                          if (tab.id === 'terrain' && canEdit) {
+                            setActiveTool('place_terrain');
+                          }
+                        }}
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
+                          sideTab === tab.id
+                            ? 'border-gold bg-elevated text-gold'
+                            : 'border-transparent text-text-muted hover:text-text-primary'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+              </div>
+
+              {sideTab === 'initiative' ? (
+                <div className="space-y-3">
+                  {canEdit ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated/60 px-2.5 py-1.5 text-xs">
+                      <label htmlFor="combat-hp-delta" className="text-text-muted">
+                        Cantidad PG rápida:
+                      </label>
+                      <input
+                        id="combat-hp-delta"
+                        type="number"
+                        min={1}
+                        value={hpInput}
+                        onChange={(e) => setHpInput(Math.max(1, Number(e.target.value) || 1))}
+                        className="min-h-7 w-16 rounded border border-subtle bg-canvas text-center font-mono text-xs"
+                      />
+                    </div>
+                  ) : null}
+
+                  {visibleCombatants.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-text-muted">
+                      Aún no hay combatientes visibles. Carga tu grupo o añade monstruos.
+                    </p>
+                  ) : (
+                    <ul className="max-h-[34rem] space-y-2.5 overflow-y-auto pr-1">
+                      {visibleCombatants.map((c) => {
+                        const isTurn = activeTurnCombatant?.id === c.id;
+                        const bloodied = isBloodied(c.hpCurrent, c.hpMax);
+                        const hpPct = Math.round((c.hpCurrent / c.hpMax) * 100);
+                        const effectiveAc = c.armorClass + COVER_AC_BONUS[c.cover];
+                        return (
+                          <li
+                            key={c.id}
+                            className={`rounded-xl border p-3 text-xs transition-colors ${
+                              isTurn
+                                ? 'border-gold bg-gold/10'
+                                : selectedCombatantId === c.id
+                                  ? 'border-arcane/60 bg-elevated'
+                                  : 'border-subtle bg-elevated/50'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCombatantId(c.id);
+                                  setActiveTool('select');
+                                }}
+                                className="min-w-0 text-left"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex h-6 min-w-6 items-center justify-center rounded bg-canvas px-1 font-mono text-xs font-bold text-gold">
+                                    {c.initiative}
+                                  </span>
+                                  <span className="font-semibold text-text-primary">{c.name}</span>
+                                  {bloodied ? (
+                                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                      Maltrecho
+                                    </span>
+                                  ) : null}
+                                  {c.hpCurrent === 0 ? (
+                                    <span className="rounded bg-crimson/25 px-1.5 py-0.5 text-[10px] font-semibold text-crimson">
+                                      Caído
+                                    </span>
+                                  ) : null}
+                                  {c.isConcentrating ? (
+                                    <span className="rounded bg-arcane/25 px-1.5 py-0.5 text-[10px] font-semibold text-arcane">
+                                      Conc.
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <p className="mt-0.5 text-[11px] text-text-muted">
+                                  {c.creatureTypeLabel ?? c.kind} · {CREATURE_GRID_SIZE_LABELS[c.size]} · Vel. {c.speedFt} pies
+                                  {c.gridX !== undefined && c.gridY !== undefined
+                                    ? ` · ${columnLabel(c.gridX)}${c.gridY + 1}`
+                                    : ''}
+                                </p>
+                              </button>
+                              <span className="inline-flex items-center gap-1 rounded border border-subtle bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-gold">
+                                <Shield className="h-3 w-3" aria-hidden="true" />
+                                CA {effectiveAc}
+                                {c.cover === 'total' ? ' (Total)' : ''}
+                              </span>
+                            </div>
+
+                            {/* Barra PG */}
+                            <div className="mt-2">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="flex items-center gap-1 font-medium">
+                                  <Heart className="h-3 w-3 text-crimson" aria-hidden="true" />
+                                  PG {c.hpCurrent}/{c.hpMax}
+                                  {c.hpTemp > 0 ? (
+                                    <span className="text-arcane">+{c.hpTemp} temp</span>
+                                  ) : null}
+                                </span>
+                                {canEdit ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleHpAction(c, 'damage')}
+                                      className="min-h-6 rounded border border-crimson/50 bg-crimson/15 px-1.5 text-[10px] font-semibold text-crimson"
+                                    >
+                                      -{hpInput}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleHpAction(c, 'heal')}
+                                      className="min-h-6 rounded border border-emerald/50 bg-emerald/15 px-1.5 text-[10px] font-semibold text-emerald"
+                                    >
+                                      +{hpInput}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleHpAction(c, 'temp')}
+                                      className="min-h-6 rounded border border-arcane/40 bg-arcane/15 px-1.5 text-[10px] font-medium text-arcane"
+                                    >
+                                      +T
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    bloodied ? 'bg-amber-400' : 'bg-emerald'
+                                  }`}
+                                  style={{ width: `${Math.max(0, Math.min(100, hpPct))}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Ataques rápidos */}
+                            {c.attacks.length > 0 ? (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {c.attacks.map((atk) => (
+                                  <div key={atk.id} className="inline-flex items-center gap-1 rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px]">
+                                    <span className="font-medium text-text-primary">{atk.name}:</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleAttackRoll(c, atk, 'attack')}
+                                      className="font-mono font-bold text-gold hover:underline"
+                                    >
+                                      {formatModifier(atk.attackBonus)}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleAttackRoll(c, atk, 'damage')}
+                                      className="font-mono text-crimson hover:underline"
+                                    >
+                                      {atk.damageDice}
+                                      {atk.damageModifier !== 0 ? formatModifier(atk.damageModifier) : ''}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleAttackRoll(c, atk, 'crit')}
+                                      className="rounded bg-crimson/20 px-1 text-[9px] font-bold text-crimson"
+                                    >
+                                      Crít
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            {/* Salvaciones de muerte si PJ está a 0 PG */}
+                            {c.hpCurrent === 0 && c.kind === 'pc' && canEdit ? (
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded bg-crimson/10 px-2 py-1 text-[10px]">
+                                <span className="font-semibold text-crimson">Salv. muerte:</span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const ds = c.deathSaves ?? { successes: 0, failures: 0 };
+                                      void updateEncounter(db, activeEncounter.id, {
+                                        combatants: activeEncounter.combatants.map((item) =>
+                                          item.id === c.id
+                                            ? {
+                                                ...item,
+                                                deathSaves: {
+                                                  ...ds,
+                                                  successes: (ds.successes + 1) % 4,
+                                                },
+                                              }
+                                            : item,
+                                        ),
+                                      });
+                                    }}
+                                    className="text-emerald font-semibold"
+                                  >
+                                    Éxitos: {c.deathSaves?.successes ?? 0}/3
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const ds = c.deathSaves ?? { successes: 0, failures: 0 };
+                                      void updateEncounter(db, activeEncounter.id, {
+                                        combatants: activeEncounter.combatants.map((item) =>
+                                          item.id === c.id
+                                            ? {
+                                                ...item,
+                                                deathSaves: {
+                                                  ...ds,
+                                                  failures: (ds.failures + 1) % 4,
+                                                },
+                                              }
+                                            : item,
+                                        ),
+                                      });
+                                    }}
+                                    className="text-crimson font-semibold"
+                                  >
+                                    Fallos: {c.deathSaves?.failures ?? 0}/3
+                                  </button>
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {/* Controles DM adicionales */}
+                            {canEdit ? (
+                              <details className="mt-2 border-t border-subtle/70 pt-1.5 text-[11px]">
+                                <summary className="cursor-pointer text-text-muted hover:text-text-primary">
+                                  Cobertura, Sorpresa y Condiciones ({c.conditions.length})
+                                </summary>
+                                <div className="mt-2 space-y-2">
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <select
+                                      aria-label={`Cobertura de ${c.name}`}
+                                      value={c.cover}
+                                      onChange={(e) =>
+                                        void updateEncounter(db, activeEncounter.id, {
+                                          combatants: activeEncounter.combatants.map((item) =>
+                                            item.id === c.id
+                                              ? { ...item, cover: e.target.value as CoverLevel }
+                                              : item,
+                                          ),
+                                        })
+                                      }
+                                      className="min-h-7 rounded border border-subtle bg-canvas px-1.5 text-[10px]"
+                                    >
+                                      {(Object.keys(COVER_LEVEL_LABELS) as CoverLevel[]).map((cv) => (
+                                        <option key={cv} value={cv}>
+                                          {COVER_LEVEL_LABELS[cv]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      aria-label={`Modo de iniciativa de ${c.name}`}
+                                      value={c.initiativeRollMode}
+                                      onChange={(e) =>
+                                        void updateEncounter(db, activeEncounter.id, {
+                                          combatants: activeEncounter.combatants.map((item) =>
+                                            item.id === c.id
+                                              ? {
+                                                  ...item,
+                                                  initiativeRollMode: e.target.value as InitiativeRollMode,
+                                                }
+                                              : item,
+                                          ),
+                                        })
+                                      }
+                                      className="min-h-7 rounded border border-subtle bg-canvas px-1.5 text-[10px]"
+                                    >
+                                      <option value="normal">Inic. normal</option>
+                                      <option value="advantage">Ventaja (ej. Invisible)</option>
+                                      <option value="disadvantage">Desventaja (Sorpresa 2024)</option>
+                                    </select>
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1">
+                                    {QUICK_CONDITIONS.concat(
+                                      CONDITION_KEYS.filter(
+                                        (k) => !QUICK_CONDITIONS.includes(k) && c.conditions.includes(k),
+                                      ),
+                                    ).map((cond) => {
+                                      const on = c.conditions.includes(cond);
+                                      return (
+                                        <button
+                                          key={cond}
+                                          type="button"
+                                          aria-pressed={on}
+                                          onClick={() => void handleToggleCondition(c, cond)}
+                                          className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                            on
+                                              ? 'border-crimson bg-crimson/20 text-crimson'
+                                              : 'border-subtle bg-surface text-text-muted'
+                                          }`}
+                                        >
+                                          {CONDITION_LABELS[cond]}
+                                        </button>
+                                      );
+                                    })}
+                                    <button
+                                      type="button"
+                                      aria-pressed={c.isConcentrating}
+                                      onClick={() => void handleToggleCondition(c, 'concentrating')}
+                                      className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                        c.isConcentrating
+                                          ? 'border-arcane bg-arcane/20 text-arcane'
+                                          : 'border-subtle bg-surface text-text-muted'
+                                      }`}
+                                    >
+                                      Concentración
+                                    </button>
+                                  </div>
+
+                                  <div className="flex items-center justify-between pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateEncounter(db, activeEncounter.id, {
+                                          combatants: activeEncounter.combatants.map((item) =>
+                                            item.id === c.id
+                                              ? {
+                                                  ...item,
+                                                  visibility:
+                                                    item.visibility === 'public' ? 'dm_only' : 'public',
+                                                }
+                                              : item,
+                                          ),
+                                        })
+                                      }
+                                      className="text-[10px] text-text-muted hover:text-gold"
+                                    >
+                                      {c.visibility === 'dm_only' ? 'Oculto (Solo DM) — Mostrar' : 'Visible — Ocultar a jugadores'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateEncounter(db, activeEncounter.id, {
+                                          combatants: activeEncounter.combatants.filter(
+                                            (item) => item.id !== c.id,
+                                          ),
+                                        })
+                                      }
+                                      className="text-[10px] text-crimson hover:underline"
+                                    >
+                                      Retirar
+                                    </button>
+                                  </div>
+                                </div>
+                              </details>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ) : sideTab === 'waves' && canEdit ? (
+                <div className="space-y-4 text-xs">
+                  {/* Lista de oleadas preparadas */}
+                  <div className="space-y-2">
+                    <h3 className="font-semibold text-gold">
+                      Oleadas preparadas ({activeEncounter.waves.length})
+                    </h3>
+                    {activeEncounter.waves.length === 0 ? (
+                      <p className="text-text-muted">Sin oleadas todavía. Crea una para añadir refuerzos.</p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {activeEncounter.waves.map((wave) => (
+                          <li
+                            key={wave.id}
+                            className={`rounded-xl border p-2.5 ${
+                              wave.deployed
+                                ? 'border-emerald/40 bg-emerald/5'
+                                : 'border-arcane/40 bg-arcane/5'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="font-semibold text-text-primary">{wave.name}</p>
+                                {wave.triggerNote ? (
+                                  <p className="text-[11px] text-text-muted">{wave.triggerNote}</p>
+                                ) : null}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {wave.deployed ? (
+                                  <span className="rounded bg-emerald/20 px-2 py-0.5 text-[10px] font-semibold text-emerald">
+                                    Desplegada (Ronda {wave.deployedAtRound ?? '?'})
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={wave.monsters.length === 0}
+                                    onClick={() =>
+                                      void deployEncounterWave(
+                                        db,
+                                        activeEncounter.id,
+                                        wave.id,
+                                        initStrategy,
+                                      ).then((res) => {
+                                        if (res) {
+                                          onNotify(
+                                            `¡Oleada "${wave.name}" desplegada! (${res.spawnedCount} enemigo(s) en mapa)`,
+                                          );
+                                          setSideTab('initiative');
+                                        }
+                                      })
+                                    }
+                                    className="rounded-lg bg-arcane px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+                                  >
+                                    Desplegar
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Eliminar oleada ${wave.name}`}
+                                  onClick={() =>
+                                    void updateEncounter(db, activeEncounter.id, {
+                                      waves: activeEncounter.waves.filter((w) => w.id !== wave.id),
+                                    })
+                                  }
+                                  className="rounded p-1 text-text-muted hover:text-crimson"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                            {wave.monsters.length > 0 ? (
+                              <ul className="mt-1.5 flex flex-wrap gap-1">
+                                {wave.monsters.map((m) => (
+                                  <li
+                                    key={m.id}
+                                    className="inline-flex items-center gap-1 rounded bg-surface px-2 py-0.5 text-[10px]"
+                                  >
+                                    <span>
+                                      {m.quantity}× {m.name} (VD {m.challengeRating ?? '?'})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Quitar ${m.name} de la oleada`}
+                                      onClick={() =>
+                                        void updateEncounter(db, activeEncounter.id, {
+                                          waves: activeEncounter.waves.map((w) =>
+                                            w.id === wave.id
+                                              ? {
+                                                  ...w,
+                                                  monsters: w.monsters.filter((item) => item.id !== m.id),
+                                                }
+                                              : w,
+                                          ),
+                                        })
+                                      }
+                                      className="text-text-muted hover:text-crimson"
+                                    >
+                                      ×
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <form onSubmit={(e) => void handleCreateWave(e)} className="grid gap-1.5 pt-1 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        placeholder="Nombre oleada (ej. Refuerzos)"
+                        value={newWaveName}
+                        onChange={(e) => setNewWaveName(e.target.value)}
+                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-2"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-8 rounded-lg border border-arcane/50 bg-arcane/15 px-2 font-semibold text-arcane"
+                      >
+                        + Oleada
+                      </button>
+                      <input
+                        type="text"
+                        placeholder="Disparador (ej. Ronda 3 o alarma)"
+                        value={newWaveTrigger}
+                        onChange={(e) => setNewWaveTrigger(e.target.value)}
+                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-3"
+                      />
+                    </form>
+                  </div>
+
+                  {/* Bestiario 2024 */}
+                  <div className="space-y-2 border-t border-subtle pt-3">
+                    <h3 className="font-semibold text-gold">
+                      Bestiario 2024 ({MONSTERS_2024_COMPENDIUM.length} monstruos)
+                    </h3>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <div className="relative sm:col-span-2">
+                        <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+                        <input
+                          type="search"
+                          value={monsterQuery}
+                          onChange={(e) => setMonsterQuery(e.target.value)}
+                          placeholder="Buscar (Goblin, Dragón, VD 1...)"
+                          className="min-h-8 w-full rounded-lg border border-subtle bg-canvas pl-7 pr-2 text-xs"
+                        />
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        aria-label="Cantidad a añadir"
+                        value={monsterQty}
+                        onChange={(e) => setMonsterQty(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-center font-mono text-xs"
+                      />
+                    </div>
+                    <select
+                      aria-label="Destino al añadir monstruos"
+                      value={spawnTarget}
+                      onChange={(e) => setSpawnTarget(e.target.value)}
+                      className="min-h-8 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                    >
+                      <option value="board">Añadir directamente al tablero actual</option>
+                      {activeEncounter.waves
+                        .filter((w) => !w.deployed)
+                        .map((w) => (
+                          <option key={w.id} value={w.id}>
+                            Añadir a: {w.name}
+                          </option>
+                        ))}
+                    </select>
+
+                    <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                      {filteredMonsters.map((m) => (
+                        <li
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated/50 px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-text-primary">
+                              {m.name}{' '}
+                              <span className="font-mono text-[10px] text-gold">
+                                VD {m.challengeRating} ({m.xpValue} PX)
+                              </span>
+                            </p>
+                            <p className="truncate text-[10px] text-text-muted">
+                              {m.creatureTypeLabel} · {CREATURE_GRID_SIZE_LABELS[m.size]} · CA {m.armorClass} · PG {m.hpMax}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleAddMonster(m)}
+                            className="shrink-0 rounded bg-gold px-2 py-1 text-[10px] font-bold text-[#11131a]"
+                          >
+                            +{monsterQty}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Monstruo personalizado */}
+                  <details className="rounded-xl border border-subtle bg-canvas/50 p-2.5">
+                    <summary className="cursor-pointer font-semibold text-text-primary">
+                      + Crear monstruo personalizado
+                    </summary>
+                    <form onSubmit={(e) => void handleAddCustomMonster(e)} className="mt-2 grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Nombre"
+                        value={customMonName}
+                        onChange={(e) => setCustomMonName(e.target.value)}
+                        className="col-span-2 min-h-8 rounded border border-subtle bg-surface px-2 text-xs"
+                      />
+                      <input type="number" min={1} placeholder="PG" aria-label="PG máximos" value={customMonHp} onChange={(e) => setCustomMonHp(Number(e.target.value) || 1)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <input type="number" min={1} placeholder="CA" aria-label="CA" value={customMonAc} onChange={(e) => setCustomMonAc(Number(e.target.value) || 10)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <input type="number" placeholder="Mod. Inic." aria-label="Modificador iniciativa" value={customMonInit} onChange={(e) => setCustomMonInit(Number(e.target.value) || 0)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <input type="number" min={0} placeholder="PX" aria-label="PX" value={customMonXp} onChange={(e) => setCustomMonXp(Number(e.target.value) || 0)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <select aria-label="Tamaño en cuadrícula" value={customMonSize} onChange={(e) => setCustomMonSize(e.target.value as CreatureGridSize)} className="col-span-2 min-h-8 rounded border border-subtle bg-surface px-2 text-xs">
+                        {(Object.keys(CREATURE_GRID_SIZE_LABELS) as CreatureGridSize[]).map((sz) => (
+                          <option key={sz} value={sz}>{CREATURE_GRID_SIZE_LABELS[sz]}</option>
+                        ))}
+                      </select>
+                      <input type="text" placeholder="Ataque" value={customMonAtkName} onChange={(e) => setCustomMonAtkName(e.target.value)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <input type="text" placeholder="Daño (ej 2d6)" value={customMonAtkDmg} onChange={(e) => setCustomMonAtkDmg(e.target.value)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <input type="number" placeholder="Bono atq." value={customMonAtkBonus} onChange={(e) => setCustomMonAtkBonus(Number(e.target.value) || 0)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
+                      <button type="submit" className="min-h-8 rounded bg-gold px-2 font-semibold text-[#11131a]">
+                        Añadir
+                      </button>
+                    </form>
+                  </details>
+                </div>
+              ) : sideTab === 'terrain' && canEdit ? (
+                <div className="space-y-3 text-xs">
+                  <p className="rounded-lg border border-gold/40 bg-gold/10 p-2.5 text-text-primary">
+                    Configura la forma y la descripción del obstáculo u objeto, luego <strong>haz clic en cualquier casilla del mapa</strong> para colocarlo.
+                  </p>
+
+                  <div>
+                    <label htmlFor="ter-name" className="mb-1 block font-medium">
+                      Nombre del obstáculo / objeto
+                    </label>
+                    <input
+                      id="ter-name"
+                      type="text"
+                      value={terName}
+                      onChange={(e) => setTerName(e.target.value)}
+                      placeholder="Ej. Altar antiguo, Muro de piedra, Barril..."
+                      className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2.5"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="ter-kind" className="mb-1 block font-medium">
+                        Tipo
+                      </label>
+                      <select id="ter-kind" value={terKind} onChange={(e) => setTerKind(e.target.value as TerrainKind)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                        {(Object.keys(TERRAIN_KIND_LABELS) as TerrainKind[]).map((k) => (
+                          <option key={k} value={k}>{TERRAIN_KIND_LABELS[k]}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="ter-shape" className="mb-1 block font-medium">
+                        Forma
+                      </label>
+                      <select id="ter-shape" value={terShape} onChange={(e) => setTerShape(e.target.value as TerrainShape)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                        {(Object.keys(TERRAIN_SHAPE_LABELS) as TerrainShape[]).map((s) => (
+                          <option key={s} value={s}>{TERRAIN_SHAPE_LABELS[s]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {terShape === 'rect' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="ter-w" className="mb-1 block font-medium">Ancho (casillas)</label>
+                        <input id="ter-w" type="number" min={1} max={15} value={terWidth} onChange={(e) => setTerWidth(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ter-h" className="mb-1 block font-medium">Alto (casillas)</label>
+                        <input id="ter-h" type="number" min={1} max={15} value={terHeight} onChange={(e) => setTerHeight(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                      </div>
+                    </div>
+                  ) : terShape === 'circle' ? (
+                    <div>
+                      <label htmlFor="ter-r" className="mb-1 block font-medium">Radio (casillas)</label>
+                      <input id="ter-r" type="number" min={1} max={8} value={terRadius} onChange={(e) => setTerRadius(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                    </div>
+                  ) : terShape === 'line' || terShape === 'cone' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="ter-len" className="mb-1 block font-medium">Longitud (casillas)</label>
+                        <input id="ter-len" type="number" min={2} max={16} value={terLength} onChange={(e) => setTerLength(Math.max(2, Number(e.target.value) || 3))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                      </div>
+                      <div>
+                        <label htmlFor="ter-dir" className="mb-1 block font-medium">Dirección</label>
+                        <select id="ter-dir" value={terDirection} onChange={(e) => setTerDirection(e.target.value as TerrainDirection)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                          {(Object.keys(TERRAIN_DIRECTION_LABELS) as TerrainDirection[]).map((d) => (
+                            <option key={d} value={d}>{TERRAIN_DIRECTION_LABELS[d]}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="ter-cover" className="mb-1 block font-medium">Cobertura</label>
+                      <select id="ter-cover" value={terCover} onChange={(e) => setTerCover(e.target.value as CoverLevel)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                        {(Object.keys(COVER_LEVEL_LABELS) as CoverLevel[]).map((cv) => (
+                          <option key={cv} value={cv}>{COVER_LEVEL_LABELS[cv]}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="ter-tone" className="mb-1 block font-medium">Color / Material</label>
+                      <select id="ter-tone" value={terTone} onChange={(e) => setTerTone(e.target.value as TerrainColorTone)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                        <option value="stone">Piedra</option>
+                        <option value="wood">Madera</option>
+                        <option value="water">Agua</option>
+                        <option value="fire">Fuego / Lava</option>
+                        <option value="arcane">Arcano / Rúnico</option>
+                        <option value="nature">Naturaleza / Maleza</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input type="checkbox" checked={terBlocks} onChange={(e) => setTerBlocks(e.target.checked)} className="h-3.5 w-3.5" />
+                      <span>Bloquea paso</span>
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input type="checkbox" checked={terDifficult} onChange={(e) => setTerDifficult(e.target.checked)} className="h-3.5 w-3.5" />
+                      <span>Terreno difícil (×2)</span>
+                    </label>
+                    <select aria-label="Visibilidad del terreno" value={terVis} onChange={(e) => setTerVis(e.target.value as Visibility)} className="rounded border border-subtle bg-canvas px-2 py-0.5 text-[11px]">
+                      <option value="public">Visible</option>
+                      <option value="dm_only">Solo DM</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="ter-desc" className="mb-1 block font-medium">
+                      Texto descriptivo (visible al inspeccionar)
+                    </label>
+                    <textarea
+                      id="ter-desc"
+                      rows={3}
+                      value={terDesc}
+                      onChange={(e) => setTerDesc(e.target.value)}
+                      placeholder="Describe qué ven los jugadores, cómo pueden interactuar o qué pista oculta..."
+                      className="w-full rounded-lg border border-subtle bg-canvas p-2 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="ter-dm-notes" className="mb-1 block font-medium text-crimson">
+                      Notas secretas DM (opcional, jamás se exportan)
+                    </label>
+                    <textarea
+                      id="ter-dm-notes"
+                      rows={2}
+                      value={terDmNotes}
+                      onChange={(e) => setTerDmNotes(e.target.value)}
+                      placeholder="Ej. Trampa CD 14, botón secreto bajo la base..."
+                      className="w-full rounded-lg border border-crimson/40 bg-canvas p-2 text-xs"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('place_terrain')}
+                    className={`min-h-9 w-full rounded-lg font-semibold ${
+                      activeTool === 'place_terrain'
+                        ? 'bg-emerald text-[#0d1412]'
+                        : 'bg-gold text-[#11131a]'
+                    }`}
+                  >
+                    {activeTool === 'place_terrain'
+                      ? 'Modo colocación activo — Pulsa el mapa'
+                      : 'Activar modo colocar en mapa'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  <form onSubmit={(e) => void handleFreeDiceRoll(e)} className="space-y-2 rounded-xl border border-subtle bg-elevated/60 p-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        aria-label="Etiqueta de tirada"
+                        value={diceLabel}
+                        onChange={(e) => setDiceLabel(e.target.value)}
+                        placeholder="Ej. Bola de fuego, Percepción..."
+                        className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Expresión de dados"
+                        value={diceExpr}
+                        onChange={(e) => setDiceExpr(e.target.value)}
+                        placeholder="1d20+5, 2d6+3, 8d6"
+                        className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <select
+                        aria-label="Modo de tirada"
+                        value={diceMode}
+                        onChange={(e) => setDiceMode(e.target.value as InitiativeRollMode)}
+                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                      >
+                        <option value="normal">Normal</option>
+                        <option value="advantage">Ventaja</option>
+                        <option value="disadvantage">Desventaja</option>
+                      </select>
+                      {canEdit ? (
+                        <label className="flex cursor-pointer items-center gap-1.5 text-crimson">
+                          <input
+                            type="checkbox"
+                            checked={diceSecret}
+                            onChange={(e) => setDiceSecret(e.target.checked)}
+                          />
+                          <span>Secreto DM</span>
+                        </label>
+                      ) : null}
+                      <button
+                        type="submit"
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-gold px-3 font-semibold text-[#11131a]"
+                      >
+                        <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+                        Tirar
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {['1d20', '1d4', '1d6', '1d8', '1d10', '1d12', '2d6', '8d6'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setDiceExpr(preset)}
+                          className="rounded border border-subtle bg-surface px-2 py-0.5 font-mono text-[10px] hover:border-gold"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </form>
+
+                  <div className="space-y-1.5">
+                    <h3 className="font-semibold text-text-primary">Historial de tiradas</h3>
+                    {visibleDiceLogs.length === 0 ? (
+                      <p className="text-text-muted">Sin tiradas registradas aún.</p>
+                    ) : (
+                      <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                        {visibleDiceLogs.map((r) => (
+                          <li
+                            key={r.id}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                              r.isSecretDmRoll
+                                ? 'border-crimson/40 bg-crimson/10'
+                                : 'border-subtle bg-elevated/40'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-text-primary">
+                                {r.label}{' '}
+                                {r.isSecretDmRoll ? (
+                                  <span className="text-[10px] font-bold text-crimson">[SECRETO]</span>
+                                ) : null}
+                              </p>
+                              <p className="font-mono text-[10px] text-text-muted">
+                                {r.expression} [{r.rolls.join(', ')}]
+                                {r.modifier !== 0 ? ` ${formatModifier(r.modifier)}` : ''}
+                              </p>
+                            </div>
+                            <span className="font-mono text-base font-bold text-gold">{r.total}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+            </aside>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

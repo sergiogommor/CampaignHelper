@@ -3,6 +3,7 @@ import {
   type CharacterDoc,
   CURRENT_SCHEMA_VERSION,
   type DmFullBackupBundle,
+  type EncounterDoc,
   type LoreDoc,
   type PlayerCharacterReturnBundle,
   type PlayerNoteDoc,
@@ -12,11 +13,17 @@ import {
   PortableJsonBundleSchema,
   type PublicCampaignPayload,
   type PublicCharacterPayload,
+  type PublicEncounterPayload,
   type PublicLorePayload,
   type PublicSessionPayload,
   type SessionDoc,
   type StandaloneCharacterBundle,
 } from '../domain/schemas.ts';
+import {
+  getCombatantOccupiedCells,
+  getTerrainOccupiedCells,
+  isEntityHiddenByFog,
+} from '../domain/tacticalGrid.ts';
 import { type ArcanaVaultDB, VAULT_CAMPAIGN_ID, createId, nowIso } from '../db/database.ts';
 
 export class JsonSyncError extends Error {
@@ -221,6 +228,111 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
   };
 }
 
+function toPublicEncounter(encounter: EncounterDoc): PublicEncounterPayload {
+  const fogSet = new Set(encounter.fogCells);
+
+  const visibleTerrain = encounter.terrain
+    .filter((item) => {
+      if (item.visibility !== 'public') return false;
+      const cells = getTerrainOccupiedCells(item, encounter.gridCols, encounter.gridRows);
+      return !isEntityHiddenByFog(cells, encounter.fogEnabled, fogSet);
+    })
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      kind: item.kind,
+      shape: item.shape,
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      radius: item.radius,
+      ...(item.endX !== undefined ? { endX: item.endX } : {}),
+      ...(item.endY !== undefined ? { endY: item.endY } : {}),
+      length: item.length,
+      direction: item.direction,
+      description: item.description,
+      cover: item.cover,
+      blocksMovement: item.blocksMovement,
+      isDifficultTerrain: item.isDifficultTerrain,
+      colorTone: item.colorTone,
+      visibility: 'public' as const,
+    }));
+
+  const visibleCombatants = encounter.combatants
+    .filter((c) => {
+      if (c.visibility !== 'public') return false;
+      const cells = getCombatantOccupiedCells(c);
+      return !isEntityHiddenByFog(cells, encounter.fogEnabled, fogSet);
+    })
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      kind: c.kind,
+      initiative: c.initiative,
+      hpCurrent: c.hpCurrent,
+      hpMax: c.hpMax,
+      hpTemp: c.hpTemp,
+      armorClass: c.armorClass,
+      conditions: [...c.conditions],
+      isConcentrating: c.isConcentrating,
+      visibility: 'public' as const,
+      ...(c.sourceCharacterId !== undefined ? { sourceCharacterId: c.sourceCharacterId } : {}),
+      ...(c.monsterTemplateId !== undefined ? { monsterTemplateId: c.monsterTemplateId } : {}),
+      ...(c.creatureTypeLabel !== undefined ? { creatureTypeLabel: c.creatureTypeLabel } : {}),
+      size: c.size,
+      speedFt: c.speedFt,
+      initiativeMod: c.initiativeMod,
+      initiativeRollMode: c.initiativeRollMode,
+      ...(c.challengeRating !== undefined ? { challengeRating: c.challengeRating } : {}),
+      ...(c.xpValue !== undefined ? { xpValue: c.xpValue } : {}),
+      ...(c.gridX !== undefined ? { gridX: c.gridX } : {}),
+      ...(c.gridY !== undefined ? { gridY: c.gridY } : {}),
+      cover: c.cover,
+      attacks: c.attacks.map((a) => ({
+        id: a.id,
+        name: a.name,
+        attackBonus: a.attackBonus,
+        reachOrRange: a.reachOrRange,
+        damageDice: a.damageDice,
+        damageModifier: a.damageModifier,
+        damageType: a.damageType,
+        ...(a.extraDamageDice !== undefined ? { extraDamageDice: a.extraDamageDice } : {}),
+        ...(a.extraDamageType !== undefined ? { extraDamageType: a.extraDamageType } : {}),
+        ...(a.notes !== undefined ? { notes: a.notes } : {}),
+      })),
+      ...(c.deathSaves !== undefined
+        ? {
+            deathSaves: {
+              successes: c.deathSaves.successes,
+              failures: c.deathSaves.failures,
+            },
+          }
+        : {}),
+      ...(c.waveId !== undefined ? { waveId: c.waveId } : {}),
+    }));
+
+  return {
+    id: encounter.id,
+    campaignId: encounter.campaignId,
+    name: encounter.name,
+    summary: encounter.summary,
+    round: encounter.round,
+    turnIndex: Math.min(encounter.turnIndex, Math.max(0, visibleCombatants.length - 1)),
+    status: encounter.status,
+    gridCols: encounter.gridCols,
+    gridRows: encounter.gridRows,
+    cellSizeFt: encounter.cellSizeFt,
+    mapTheme: encounter.mapTheme,
+    fogEnabled: encounter.fogEnabled,
+    fogCells: [...encounter.fogCells],
+    terrain: visibleTerrain,
+    combatants: visibleCombatants,
+    visibility: 'public' as const,
+    updatedAt: encounter.updatedAt,
+  };
+}
+
 /* ==========================================================================
  * Exportadores JSON
  * ========================================================================== */
@@ -281,15 +393,17 @@ export async function exportPlayerSyncBundle(
     throw new JsonSyncError(`No se encontró la campaña ${campaignId}.`);
   }
 
-  const [sessions, lore, characters] = await Promise.all([
+  const [sessions, lore, characters, encounters] = await Promise.all([
     sourceDb.sessions.where('campaignId').equals(campaignId).toArray(),
     sourceDb.lore.where('campaignId').equals(campaignId).toArray(),
     sourceDb.characters.where('campaignId').equals(campaignId).toArray(),
+    sourceDb.encounters.where('campaignId').equals(campaignId).toArray(),
   ]);
 
   const publicSessions = sessions.filter((s) => s.visibility === 'public');
   const publicLore = lore.filter((l) => l.visibility === 'public');
   const publicCharacters = characters.filter((c) => c.visibility === 'public');
+  const publicEncounters = encounters.filter((e) => e.visibility === 'public');
 
   const excludedLoreBlocks = publicLore.reduce(
     (sum, entry) => sum + entry.blocks.filter((b) => b.visibility === 'dm_only').length,
@@ -299,7 +413,15 @@ export async function exportPlayerSyncBundle(
     (campaign.dmPrivateNotes ? 1 : 0) +
     publicSessions.filter((s) => Boolean(s.dmNotes)).length +
     publicLore.filter((l) => Boolean(l.dmNotes)).length +
-    publicCharacters.filter((c) => Boolean(c.dmNotes)).length;
+    publicCharacters.filter((c) => Boolean(c.dmNotes)).length +
+    publicEncounters.filter((e) => Boolean(e.dmNotes)).length +
+    publicEncounters.reduce(
+      (sum, e) =>
+        sum +
+        e.terrain.filter((t) => Boolean(t.dmNotes)).length +
+        e.combatants.filter((c) => Boolean(c.dmNotes)).length,
+      0,
+    );
 
   const rawBundle: PlayerSyncBundle = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -311,6 +433,7 @@ export async function exportPlayerSyncBundle(
     sessions: publicSessions.map(toPublicSession),
     lore: publicLore.map(toPublicLore),
     characters: publicCharacters.map(toPublicCharacter),
+    encounters: publicEncounters.map(toPublicEncounter),
   };
 
   // Validación estricta final: garantiza estructuralmente cero campos privados del DM
@@ -566,6 +689,7 @@ export async function importPortableBundle(
         targetDb.lore,
         targetDb.characters,
         targetDb.playerNotes,
+        targetDb.encounters,
       ],
       async () => {
         const campaignId = bundle.campaign.id;
@@ -611,6 +735,17 @@ export async function importPortableBundle(
         await targetDb.lore.where('campaignId').equals(campaignId).delete();
         if (bundle.lore.length > 0) {
           await targetDb.lore.bulkPut(bundle.lore);
+        }
+
+        if (bundle.encounters !== undefined) {
+          await targetDb.encounters.where('campaignId').equals(campaignId).delete();
+          if (bundle.encounters.length > 0) {
+            const publicEncounters: EncounterDoc[] = bundle.encounters.map((enc) => ({
+              ...enc,
+              waves: [],
+            }));
+            await targetDb.encounters.bulkPut(publicEncounters);
+          }
         }
 
         // Merge inteligente de personajes: jamás sobrescribir personajes locales del jugador

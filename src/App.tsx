@@ -11,12 +11,20 @@ import {
   ScrollText,
   Search,
   Sparkles,
+  Swords,
   Trash2,
   UserRound,
   Users,
 } from 'lucide-react';
 import { db, deleteCampaignCascade } from './db/database.ts';
-import type { CharacterDoc, LoreDoc, PlayerNoteDoc, SessionDoc } from './domain/schemas.ts';
+import type {
+  CharacterDoc,
+  DiceRollDoc,
+  EncounterDoc,
+  LoreDoc,
+  PlayerNoteDoc,
+  SessionDoc,
+} from './domain/schemas.ts';
 import { seedDemoCampaign } from './data/demoCampaign.ts';
 import { ThemeSelector } from './components/ThemeSelector.tsx';
 import { ImportExportModal } from './components/ImportExportModal.tsx';
@@ -27,6 +35,7 @@ import { SessionDiaryView } from './components/SessionDiaryView.tsx';
 import { LorePreviewView } from './components/LorePreviewView.tsx';
 import { PartyAndNotesView } from './components/PartyAndNotesView.tsx';
 import { CharactersHubView } from './components/CharactersHubView.tsx';
+import { CombatView } from './components/CombatView.tsx';
 import { CharacterCreatorModal } from './components/CharacterCreatorModal.tsx';
 import { CharacterSheetModal } from './components/CharacterSheetModal.tsx';
 import { VAULT_CAMPAIGN_ID } from './db/database.ts';
@@ -106,6 +115,20 @@ export function App() {
       [activeId],
     ) ?? [];
 
+  const encounters: EncounterDoc[] =
+    useLiveQuery(
+      async (): Promise<EncounterDoc[]> =>
+        activeId ? db.encounters.where('campaignId').equals(activeId).toArray() : [],
+      [activeId],
+    ) ?? [];
+
+  const diceLogs: DiceRollDoc[] =
+    useLiveQuery(
+      async (): Promise<DiceRollDoc[]> =>
+        activeId ? db.diceLogs.where('campaignId').equals(activeId).toArray() : [],
+      [activeId],
+    ) ?? [];
+
   // Atajo global Ctrl+K / Cmd+K
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -160,6 +183,7 @@ export function App() {
     { id: 'sessions', label: 'Sesiones', icon: ScrollText },
     { id: 'lore', label: 'Enciclopedia', icon: BookOpen },
     { id: 'party', label: 'Grupo y Notas', icon: Users },
+    { id: 'combat', label: 'Combate', icon: Swords },
   ];
 
   return (
@@ -483,6 +507,16 @@ export function App() {
               hideDmSecrets={hideDmSecrets}
               onNotify={notify}
             />
+          ) : section === 'combat' ? (
+            <CombatView
+              campaignId={activeCampaign.id}
+              encounters={encounters}
+              characters={characters}
+              diceLogs={diceLogs}
+              isDm={isDm}
+              hideDmSecrets={hideDmSecrets}
+              onNotify={notify}
+            />
           ) : (
             <PartyAndNotesView
               campaignId={activeCampaign.id}
@@ -530,6 +564,7 @@ export function App() {
         lore={lore}
         characters={characters}
         playerNotes={playerNotes}
+        encounters={encounters}
         hideDmSecrets={hideDmSecrets}
       />
 

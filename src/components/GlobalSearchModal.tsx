@@ -1,16 +1,18 @@
 import { useId, useMemo, useState } from 'react';
-import { BookOpen, ScrollText, Search, StickyNote, Target, UserRound } from 'lucide-react';
+import { BookOpen, ScrollText, Search, StickyNote, Swords, Target, UserRound } from 'lucide-react';
 import type {
   CampaignDoc,
   CharacterDoc,
+  EncounterDoc,
   LoreDoc,
   PlayerNoteDoc,
   SessionDoc,
 } from '../domain/schemas.ts';
 import { LORE_CATEGORY_LABELS } from '../domain/schemas.ts';
+import { getTerrainOccupiedCells, isEntityHiddenByFog } from '../domain/tacticalGrid.ts';
 import { ModalDialog } from './ModalDialog.tsx';
 
-export type AppSection = 'overview' | 'sessions' | 'lore' | 'party' | 'characters';
+export type AppSection = 'overview' | 'sessions' | 'lore' | 'party' | 'combat' | 'characters';
 
 interface SearchResultItem {
   id: string;
@@ -31,6 +33,7 @@ interface GlobalSearchModalProps {
   lore: LoreDoc[];
   characters: CharacterDoc[];
   playerNotes: PlayerNoteDoc[];
+  encounters?: EncounterDoc[];
   hideDmSecrets: boolean;
 }
 
@@ -43,6 +46,7 @@ export function GlobalSearchModal({
   lore,
   characters,
   playerNotes,
+  encounters = [],
   hideDmSecrets,
 }: GlobalSearchModalProps) {
   const titleId = useId();
@@ -122,6 +126,45 @@ export function GlobalSearchModal({
       });
     }
 
+    for (const enc of encounters) {
+      if (hideDmSecrets && enc.visibility === 'dm_only') continue;
+      all.push({
+        id: enc.id,
+        section: 'combat',
+        kindLabel: 'Combate',
+        title: enc.name,
+        snippet: enc.summary || `${enc.gridCols}×${enc.gridRows} · ${enc.combatants.length} combatientes`,
+        isSecret: enc.visibility === 'dm_only',
+        icon: Swords,
+      });
+
+      const fogSet = new Set(enc.fogCells);
+      for (const terrain of enc.terrain) {
+        if (hideDmSecrets && terrain.visibility === 'dm_only') continue;
+        if (
+          hideDmSecrets &&
+          isEntityHiddenByFog(
+            getTerrainOccupiedCells(terrain, enc.gridCols, enc.gridRows),
+            enc.fogEnabled,
+            fogSet,
+          )
+        ) {
+          continue;
+        }
+        all.push({
+          id: `${enc.id}-${terrain.id}`,
+          section: 'combat',
+          kindLabel: `Terreno · ${enc.name}`,
+          title: terrain.name,
+          snippet: hideDmSecrets
+            ? terrain.description
+            : `${terrain.description} ${terrain.dmNotes ?? ''}`.trim(),
+          isSecret: terrain.visibility === 'dm_only',
+          icon: Swords,
+        });
+      }
+    }
+
     if (!q) {
       return all.slice(0, 12);
     }
@@ -134,7 +177,7 @@ export function GlobalSearchModal({
           item.kindLabel.toLowerCase().includes(q),
       )
       .slice(0, 20);
-  }, [campaign, sessions, lore, characters, playerNotes, query, hideDmSecrets]);
+  }, [campaign, sessions, lore, characters, playerNotes, encounters, query, hideDmSecrets]);
 
   return (
     <ModalDialog

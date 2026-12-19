@@ -550,8 +550,131 @@ export const PlayerNoteDocSchema = z.object({
 export type PlayerNoteDoc = z.infer<typeof PlayerNoteDocSchema>;
 
 /**
- * Colecciones preparadas e indexadas para Fases 3 y 4 (sin migraciones destructivas).
+ * Colecciones de Combate Táctico en Cuadrícula (Fase 3 · D&D 5e / 2024).
+ * Todos los campos nuevos llevan .default() u .optional() para retrocompatibilidad total.
  */
+export const CreatureGridSizeSchema = z.enum([
+  'Tiny',
+  'Small',
+  'Medium',
+  'Large',
+  'Huge',
+  'Gargantuan',
+]);
+export type CreatureGridSize = z.infer<typeof CreatureGridSizeSchema>;
+
+export const CoverLevelSchema = z.enum(['none', 'half', 'three_quarters', 'total']);
+export type CoverLevel = z.infer<typeof CoverLevelSchema>;
+
+export const InitiativeRollModeSchema = z.enum(['normal', 'advantage', 'disadvantage']);
+export type InitiativeRollMode = z.infer<typeof InitiativeRollModeSchema>;
+
+export const MapThemeSchema = z.enum(['dungeon', 'forest', 'cavern', 'tavern', 'arcane']);
+export type MapTheme = z.infer<typeof MapThemeSchema>;
+
+export const TerrainShapeSchema = z.enum(['single', 'rect', 'circle', 'line', 'cone']);
+export type TerrainShape = z.infer<typeof TerrainShapeSchema>;
+
+export const TerrainKindSchema = z.enum(['obstacle', 'object', 'difficult_terrain', 'hazard']);
+export type TerrainKind = z.infer<typeof TerrainKindSchema>;
+
+export const TerrainDirectionSchema = z.enum(['north', 'south', 'east', 'west']);
+export type TerrainDirection = z.infer<typeof TerrainDirectionSchema>;
+
+export const TerrainColorToneSchema = z.enum([
+  'stone',
+  'wood',
+  'arcane',
+  'fire',
+  'water',
+  'nature',
+]);
+export type TerrainColorTone = z.infer<typeof TerrainColorToneSchema>;
+
+export const CombatantAttackSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(120),
+  attackBonus: z.number().int().min(-5).max(30),
+  reachOrRange: z.string().min(1).max(60),
+  damageDice: z.string().min(1).max(40),
+  damageModifier: z.number().int().min(-10).max(30),
+  damageType: z.string().min(1).max(60),
+  extraDamageDice: z.string().max(40).optional(),
+  extraDamageType: z.string().max(60).optional(),
+  notes: z.string().max(300).optional(),
+});
+export type CombatantAttack = z.infer<typeof CombatantAttackSchema>;
+
+export const DeathSavesSchema = z.object({
+  successes: z.number().int().min(0).max(3),
+  failures: z.number().int().min(0).max(3),
+});
+export type DeathSaves = z.infer<typeof DeathSavesSchema>;
+
+export const EncounterTerrainItemSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(140),
+  kind: TerrainKindSchema,
+  shape: TerrainShapeSchema,
+  x: z.number().int().min(0).max(60),
+  y: z.number().int().min(0).max(60),
+  width: z.number().int().min(1).max(30).default(1),
+  height: z.number().int().min(1).max(30).default(1),
+  radius: z.number().int().min(1).max(15).default(1),
+  endX: z.number().int().min(0).max(60).optional(),
+  endY: z.number().int().min(0).max(60).optional(),
+  length: z.number().int().min(1).max(20).default(3),
+  direction: TerrainDirectionSchema.default('east'),
+  description: z.string().max(4000),
+  dmNotes: z.string().max(4000).optional(),
+  cover: CoverLevelSchema.default('none'),
+  blocksMovement: z.boolean().default(true),
+  isDifficultTerrain: z.boolean().default(false),
+  colorTone: TerrainColorToneSchema.default('stone'),
+  visibility: VisibilitySchema,
+});
+export type EncounterTerrainItem = z.infer<typeof EncounterTerrainItemSchema>;
+
+export const PublicEncounterTerrainItemSchema = EncounterTerrainItemSchema.omit({
+  dmNotes: true,
+})
+  .extend({
+    visibility: z.literal('public'),
+  })
+  .strict();
+export type PublicEncounterTerrainItem = z.infer<typeof PublicEncounterTerrainItemSchema>;
+
+export const EncounterWaveMonsterSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(140),
+  monsterTemplateId: z.string().max(80).optional(),
+  creatureTypeLabel: z.string().max(80).optional(),
+  size: CreatureGridSizeSchema.default('Medium'),
+  hpMax: z.number().int().min(1),
+  armorClass: z.number().int().min(1).max(40),
+  speedFt: z.number().int().min(0).max(240).default(30),
+  initiativeMod: z.number().int().min(-10).max(20).default(0),
+  challengeRating: z.string().max(16).optional(),
+  xpValue: z.number().int().min(0).optional(),
+  quantity: z.number().int().min(1).max(20).default(1),
+  spawnX: z.number().int().min(0).max(60).optional(),
+  spawnY: z.number().int().min(0).max(60).optional(),
+  visibility: VisibilitySchema.default('public'),
+  attacks: z.array(CombatantAttackSchema).default([]),
+});
+export type EncounterWaveMonster = z.infer<typeof EncounterWaveMonsterSchema>;
+
+export const EncounterWaveSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(140),
+  order: z.number().int().min(1),
+  triggerNote: z.string().max(500).default(''),
+  deployed: z.boolean().default(false),
+  deployedAtRound: z.number().int().min(1).optional(),
+  monsters: z.array(EncounterWaveMonsterSchema).default([]),
+});
+export type EncounterWave = z.infer<typeof EncounterWaveSchema>;
+
 export const EncounterCombatantSchema = z.object({
   id: NonEmptyIdSchema,
   name: z.string().min(1).max(140),
@@ -564,22 +687,81 @@ export const EncounterCombatantSchema = z.object({
   conditions: z.array(ConditionSchema),
   isConcentrating: z.boolean().default(false),
   visibility: VisibilitySchema,
+  sourceCharacterId: NonEmptyIdSchema.optional(),
+  monsterTemplateId: z.string().max(80).optional(),
+  creatureTypeLabel: z.string().max(80).optional(),
+  size: CreatureGridSizeSchema.default('Medium'),
+  speedFt: z.number().int().min(0).max(240).default(30),
+  initiativeMod: z.number().int().min(-10).max(20).default(0),
+  initiativeRollMode: InitiativeRollModeSchema.default('normal'),
+  challengeRating: z.string().max(16).optional(),
+  xpValue: z.number().int().min(0).optional(),
+  gridX: z.number().int().min(0).max(60).optional(),
+  gridY: z.number().int().min(0).max(60).optional(),
+  cover: CoverLevelSchema.default('none'),
+  attacks: z.array(CombatantAttackSchema).default([]),
+  deathSaves: DeathSavesSchema.optional(),
+  waveId: NonEmptyIdSchema.optional(),
+  dmNotes: z.string().max(4000).optional(),
 });
 export type EncounterCombatant = z.infer<typeof EncounterCombatantSchema>;
+
+export const PublicEncounterCombatantSchema = EncounterCombatantSchema.omit({
+  dmNotes: true,
+})
+  .extend({
+    visibility: z.literal('public'),
+    attacks: z.array(CombatantAttackSchema.strict()),
+    deathSaves: DeathSavesSchema.strict().optional(),
+  })
+  .strict();
+export type PublicEncounterCombatant = z.infer<typeof PublicEncounterCombatantSchema>;
 
 export const EncounterDocSchema = z.object({
   id: NonEmptyIdSchema,
   campaignId: NonEmptyIdSchema,
   name: z.string().min(1).max(160),
+  summary: z.string().max(4000).default(''),
   round: z.number().int().min(1),
   turnIndex: z.number().int().min(0),
   status: z.enum(['draft', 'active', 'resolved']),
+  gridCols: z.number().int().min(6).max(40).default(16),
+  gridRows: z.number().int().min(6).max(30).default(12),
+  cellSizeFt: z.number().int().min(5).max(30).default(5),
+  mapTheme: MapThemeSchema.default('dungeon'),
+  fogEnabled: z.boolean().default(false),
+  fogCells: z.array(z.string().max(12)).default([]),
+  terrain: z.array(EncounterTerrainItemSchema).default([]),
+  waves: z.array(EncounterWaveSchema).default([]),
   combatants: z.array(EncounterCombatantSchema),
   visibility: VisibilitySchema,
   dmNotes: z.string().max(15000).optional(),
   updatedAt: IsoDateTimeSchema,
 });
 export type EncounterDoc = z.infer<typeof EncounterDocSchema>;
+
+export const PublicEncounterPayloadSchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    campaignId: NonEmptyIdSchema,
+    name: z.string().min(1).max(160),
+    summary: z.string().max(4000),
+    round: z.number().int().min(1),
+    turnIndex: z.number().int().min(0),
+    status: z.enum(['draft', 'active', 'resolved']),
+    gridCols: z.number().int().min(6).max(40),
+    gridRows: z.number().int().min(6).max(30),
+    cellSizeFt: z.number().int().min(5).max(30),
+    mapTheme: MapThemeSchema,
+    fogEnabled: z.boolean(),
+    fogCells: z.array(z.string().max(12)),
+    terrain: z.array(PublicEncounterTerrainItemSchema),
+    combatants: z.array(PublicEncounterCombatantSchema),
+    visibility: z.literal('public'),
+    updatedAt: IsoDateTimeSchema,
+  })
+  .strict();
+export type PublicEncounterPayload = z.infer<typeof PublicEncounterPayloadSchema>;
 
 export const DiceRollDocSchema = z.object({
   id: NonEmptyIdSchema,
@@ -627,6 +809,7 @@ export const PlayerSyncBundleSchema = z
     sessions: z.array(PublicSessionPayloadSchema),
     lore: z.array(PublicLorePayloadSchema),
     characters: z.array(PublicCharacterPayloadSchema),
+    encounters: z.array(PublicEncounterPayloadSchema).optional(),
   })
   .strict();
 export type PlayerSyncBundle = z.infer<typeof PlayerSyncBundleSchema>;
@@ -812,4 +995,66 @@ export const ARMOR_CATEGORY_LABELS: Readonly<Record<ArmorCategory, string>> = {
 export const SIZE_LABELS: Readonly<Record<CharacterSize, string>> = {
   Small: 'Pequeño',
   Medium: 'Mediano',
+};
+
+export const CREATURE_GRID_SIZE_LABELS: Readonly<Record<CreatureGridSize, string>> = {
+  Tiny: 'Diminuto',
+  Small: 'Pequeño',
+  Medium: 'Mediano',
+  Large: 'Grande (2×2)',
+  Huge: 'Enorme (3×3)',
+  Gargantuan: 'Gargantuesco (4×4)',
+};
+
+export const GRID_CELLS_BY_SIZE: Readonly<Record<CreatureGridSize, number>> = {
+  Tiny: 1,
+  Small: 1,
+  Medium: 1,
+  Large: 2,
+  Huge: 3,
+  Gargantuan: 4,
+};
+
+export const COVER_LEVEL_LABELS: Readonly<Record<CoverLevel, string>> = {
+  none: 'Sin cobertura',
+  half: 'Cobertura media (+2 CA)',
+  three_quarters: 'Tres cuartos (+5 CA)',
+  total: 'Cobertura total',
+};
+
+export const COVER_AC_BONUS: Readonly<Record<CoverLevel, number>> = {
+  none: 0,
+  half: 2,
+  three_quarters: 5,
+  total: 0,
+};
+
+export const TERRAIN_SHAPE_LABELS: Readonly<Record<TerrainShape, string>> = {
+  single: 'Casilla (1×1)',
+  rect: 'Rectángulo',
+  circle: 'Círculo',
+  line: 'Línea',
+  cone: 'Cono',
+};
+
+export const TERRAIN_KIND_LABELS: Readonly<Record<TerrainKind, string>> = {
+  obstacle: 'Obstáculo sólido',
+  object: 'Objeto interactivo',
+  difficult_terrain: 'Terreno difícil',
+  hazard: 'Peligro / Zona mágica',
+};
+
+export const TERRAIN_DIRECTION_LABELS: Readonly<Record<TerrainDirection, string>> = {
+  north: 'Norte (↑)',
+  south: 'Sur (↓)',
+  east: 'Este (→)',
+  west: 'Oeste (←)',
+};
+
+export const MAP_THEME_LABELS: Readonly<Record<MapTheme, string>> = {
+  dungeon: 'Mazmorra de piedra',
+  forest: 'Bosque y claro',
+  cavern: 'Caverna subterránea',
+  tavern: 'Taberna / Interior',
+  arcane: 'Santuario arcano',
 };
