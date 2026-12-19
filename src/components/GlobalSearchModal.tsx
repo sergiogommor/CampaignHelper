@@ -10,7 +10,7 @@ import type {
 import { LORE_CATEGORY_LABELS } from '../domain/schemas.ts';
 import { ModalDialog } from './ModalDialog.tsx';
 
-export type AppSection = 'overview' | 'sessions' | 'lore' | 'party';
+export type AppSection = 'overview' | 'sessions' | 'lore' | 'party' | 'characters';
 
 interface SearchResultItem {
   id: string;

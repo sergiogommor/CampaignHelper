@@ -15,8 +15,9 @@ import {
   type PublicLorePayload,
   type PublicSessionPayload,
   type SessionDoc,
+  type StandaloneCharacterBundle,
 } from '../domain/schemas.ts';
-import { type ArcanaVaultDB, nowIso } from '../db/database.ts';
+import { type ArcanaVaultDB, VAULT_CAMPAIGN_ID, createId, nowIso } from '../db/database.ts';
 
 export class JsonSyncError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -171,6 +172,21 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
     className: character.className,
     ...(character.subclass !== undefined ? { subclass: character.subclass } : {}),
     ...(character.background !== undefined ? { background: character.background } : {}),
+    ...(character.alignment !== undefined ? { alignment: character.alignment } : {}),
+    ...(character.originFeat !== undefined ? { originFeat: character.originFeat } : {}),
+    ...(character.creatureType !== undefined ? { creatureType: character.creatureType } : {}),
+    ...(character.size !== undefined ? { size: character.size } : {}),
+    ...(character.languages !== undefined ? { languages: [...character.languages] } : {}),
+    ...(character.toolProficiencies !== undefined
+      ? { toolProficiencies: [...character.toolProficiencies] }
+      : {}),
+    ...(character.classSource !== undefined ? { classSource: character.classSource } : {}),
+    ...(character.spellcastingAbility !== undefined
+      ? { spellcastingAbility: character.spellcastingAbility }
+      : {}),
+    ...(character.activeCrimsonRite !== undefined
+      ? { activeCrimsonRite: character.activeCrimsonRite }
+      : {}),
     level: character.level,
     proficiencyBonus: character.proficiencyBonus,
     armorClass: character.armorClass,
@@ -346,6 +362,23 @@ export async function exportPlayerCharacterReturn(
   };
 }
 
+export async function exportStandaloneCharacter(
+  sourceDb: ArcanaVaultDB,
+  characterId: string,
+): Promise<StandaloneCharacterBundle> {
+  const character = await sourceDb.characters.get(characterId);
+  if (!character) {
+    throw new JsonSyncError(`No se encontró el personaje ${characterId}.`);
+  }
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    bundleType: 'standalone_character',
+    exportedAt: nowIso(),
+    appName: 'arcana-vault',
+    character: toPublicCharacter(character),
+  };
+}
+
 /* ==========================================================================
  * Vista Previa y Merge Transaccional sin Pérdida de Datos
  * ========================================================================== */
@@ -419,6 +452,24 @@ export async function previewBundleImport(
     };
   }
 
+  if (bundle.bundleType === 'standalone_character') {
+    const existingChar = await targetDb.characters.get(bundle.character.id);
+    return {
+      bundleType: bundle.bundleType,
+      campaignId: existingChar?.campaignId ?? VAULT_CAMPAIGN_ID,
+      campaignTitle: `${bundle.character.name} (${bundle.character.className} Nv. ${bundle.character.level})`,
+      isNewCampaign: false,
+      existingRole: 'player',
+      preservedPlayerNotesCount: 0,
+      preservedLocalCharacters: [bundle.character.name],
+      incomingSessionsCount: 0,
+      incomingLoreCount: 0,
+      incomingCharactersCount: 1,
+      summaryMessage:
+        'Importará esta ficha de personaje portátil en la campaña seleccionada o en tu Bóveda Personal sin afectar notas ni otras fichas.',
+    };
+  }
+
   const existing = await targetDb.campaigns.get(bundle.campaignId);
   return {
     bundleType: bundle.bundleType,
@@ -448,9 +499,14 @@ export interface ImportResult {
   updatedCharacters: number;
 }
 
+export interface ImportOptions {
+  targetCampaignId?: string;
+}
+
 export async function importPortableBundle(
   targetDb: ArcanaVaultDB,
   bundle: PortableJsonBundle,
+  options?: ImportOptions,
 ): Promise<ImportResult> {
   if (bundle.bundleType === 'dm_full_backup') {
     await targetDb.transaction(
@@ -587,6 +643,31 @@ export async function importPortableBundle(
     );
   }
 
+  if (bundle.bundleType === 'standalone_character') {
+    const destinationCampaignId = options?.targetCampaignId || VAULT_CAMPAIGN_ID;
+    const existing = await targetDb.characters.get(bundle.character.id);
+    const shouldMintNewId = existing !== undefined && existing.campaignId !== destinationCampaignId;
+    const charDoc: CharacterDoc = {
+      ...bundle.character,
+      id: shouldMintNewId ? createId('char') : bundle.character.id,
+      campaignId: destinationCampaignId,
+      isLocalPlayerCharacter: true,
+      visibility: 'public',
+      updatedAt: nowIso(),
+    };
+    await targetDb.characters.put(charDoc);
+    return {
+      campaignId: destinationCampaignId,
+      campaignTitle: charDoc.name,
+      bundleType: bundle.bundleType,
+      preservedPlayerNotes: 0,
+      preservedLocalCharacterIds: [charDoc.id],
+      updatedSessions: 0,
+      updatedLore: 0,
+      updatedCharacters: 1,
+    };
+  }
+
   // player_character_return -> DM importa cambios del personaje + notas compartidas
   return await targetDb.transaction(
     'rw',
@@ -657,7 +738,9 @@ export function buildExportFilename(
       ? 'respaldo-dm'
       : bundleType === 'player_sync'
         ? 'para-jugadores'
-        : `pj-${extra ?? 'retorno'}`;
+        : bundleType === 'standalone_character'
+          ? `ficha-${extra ?? 'pj'}`
+          : `pj-${extra ?? 'retorno'}`;
   const datePart = new Date().toISOString().slice(0, 10);
   return `${safeBase}-${suffix}-${datePart}.json`;
 }

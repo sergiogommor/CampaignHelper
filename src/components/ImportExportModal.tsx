@@ -15,13 +15,14 @@ import type {
   PortableJsonBundle,
 } from '../domain/schemas.ts';
 import { BUNDLE_TYPE_LABELS } from '../domain/schemas.ts';
-import { db } from '../db/database.ts';
+import { VAULT_CAMPAIGN_ID, db } from '../db/database.ts';
 import {
   buildExportFilename,
   downloadJsonFile,
   exportDmFullBackup,
   exportPlayerCharacterReturn,
   exportPlayerSyncBundle,
+  exportStandaloneCharacter,
   importPortableBundle,
   parseAndValidateBundle,
   previewBundleImport,
@@ -36,9 +37,10 @@ interface ImportExportModalProps {
   initialTab: 'import' | 'export';
   onClose: () => void;
   activeCampaign: CampaignDoc | null;
+  campaigns: CampaignDoc[];
   characters: CharacterDoc[];
   playerNotes: PlayerNoteDoc[];
-  onImported: (campaignId: string, message: string) => void;
+  onImported: (campaignId: string, message: string, bundleType: PortableJsonBundle['bundleType']) => void;
 }
 
 export function ImportExportModal({
@@ -46,6 +48,7 @@ export function ImportExportModal({
   initialTab,
   onClose,
   activeCampaign,
+  campaigns,
   characters,
   playerNotes,
   onImported,
@@ -66,6 +69,9 @@ export function ImportExportModal({
   const [exportStats, setExportStats] = useState<PlayerSyncExportStats | null>(null);
   const [exportFilename, setExportFilename] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
+  const [standaloneTargetCampaignId, setStandaloneTargetCampaignId] = useState<string>(
+    activeCampaign?.id ?? VAULT_CAMPAIGN_ID,
+  );
 
   const defaultReturnChar =
     characters.find((c) => c.isLocalPlayerCharacter)?.id ?? characters[0]?.id ?? '';
@@ -82,8 +88,9 @@ export function ImportExportModal({
         characters.find((c) => c.isLocalPlayerCharacter)?.id ?? characters[0]?.id ?? '',
       );
       setSelectedNoteIds(playerNotes.filter((n) => n.pinned).map((n) => n.id));
+      setStandaloneTargetCampaignId(activeCampaign?.id ?? VAULT_CAMPAIGN_ID);
     }
-  }, [open, initialTab, characters, playerNotes]);
+  }, [open, initialTab, activeCampaign, characters, playerNotes]);
 
   const validateText = async (text: string) => {
     setRawJson(text);
@@ -133,17 +140,21 @@ export function ImportExportModal({
     setIsImporting(true);
     setValidationError(null);
     try {
-      const result = await importPortableBundle(db, validatedBundle);
+      const result = await importPortableBundle(db, validatedBundle, {
+        targetCampaignId: standaloneTargetCampaignId,
+      });
       const message =
         result.bundleType === 'player_sync'
           ? `Campaña "${result.campaignTitle}" sincronizada (${result.updatedSessions} sesiones, ${result.updatedLore} entradas de lore). ${result.preservedPlayerNotes} nota(s) local(es) protegida(s).`
           : result.bundleType === 'player_character_return'
             ? `Ficha actualizada en "${result.campaignTitle}" sin alterar tus notas secretas de DM.`
-            : `Respaldo completo DM restaurado: "${result.campaignTitle}".`;
+            : result.bundleType === 'standalone_character'
+              ? `Ficha portátil "${result.campaignTitle}" importada correctamente.`
+              : `Respaldo completo DM restaurado: "${result.campaignTitle}".`;
       setRawJson('');
       setValidatedBundle(null);
       setPreview(null);
-      onImported(result.campaignId, message);
+      onImported(result.campaignId, message, result.bundleType);
       onClose();
     } catch (err) {
       setValidationError(
@@ -202,6 +213,23 @@ export function ImportExportModal({
     } catch (err) {
       setExportError(
         err instanceof Error ? err.message : 'Error al exportar la ficha del personaje.',
+      );
+    }
+  };
+
+  const generateStandaloneExport = async () => {
+    if (!selectedReturnCharId) return;
+    setExportError(null);
+    try {
+      const bundle = await exportStandaloneCharacter(db, selectedReturnCharId);
+      setExportBundle(bundle);
+      setExportStats(null);
+      setExportFilename(
+        buildExportFilename(bundle.character.name, 'standalone_character', `nv${bundle.character.level}`),
+      );
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Error al exportar la ficha portátil.',
       );
     }
   };
@@ -337,6 +365,26 @@ export function ImportExportModal({
                 Campaña: <strong>{preview.campaignTitle}</strong> ({preview.isNewCampaign ? 'nueva en este navegador' : 'actualización sobre campaña existente'})
               </p>
               <p className="mt-1 text-sm text-text-muted">{preview.summaryMessage}</p>
+              {preview.bundleType === 'standalone_character' ? (
+                <div className="mt-3">
+                  <label htmlFor="standalone-dest" className="mb-1 block text-xs font-medium text-text-primary">
+                    Dónde guardar este personaje importado
+                  </label>
+                  <select
+                    id="standalone-dest"
+                    value={standaloneTargetCampaignId}
+                    onChange={(e) => setStandaloneTargetCampaignId(e.target.value)}
+                    className="min-h-9 w-full rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary"
+                  >
+                    <option value={VAULT_CAMPAIGN_ID}>Bóveda Personal (sin campaña asignada)</option>
+                    {campaigns.map((camp) => (
+                      <option key={camp.id} value={camp.id}>
+                        {camp.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <dl className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                 <div className="rounded-lg border border-subtle bg-surface p-2">
                   <dt className="text-text-muted">Sesiones entrantes</dt>
@@ -478,14 +526,24 @@ export function ImportExportModal({
                   </div>
                 </fieldset>
               ) : null}
-              <button
-                type="button"
-                disabled={!selectedReturnCharId}
-                onClick={() => void generateCharacterReturn()}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a] disabled:opacity-50"
-              >
-                Preparar JSON para el DM
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!selectedReturnCharId}
+                  onClick={() => void generateCharacterReturn()}
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a] disabled:opacity-50"
+                >
+                  Preparar JSON para el DM
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedReturnCharId}
+                  onClick={() => void generateStandaloneExport()}
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gold/50 bg-gold/15 px-4 text-sm font-semibold text-gold disabled:opacity-50"
+                >
+                  Exportar ficha portátil
+                </button>
+              </div>
             </div>
           )}
 

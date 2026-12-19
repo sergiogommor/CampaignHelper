@@ -7,6 +7,7 @@ import {
   StickyNote,
   Trash2,
   UserRound,
+  Users,
 } from 'lucide-react';
 import type { AbilityKey, CharacterDoc, PlayerNoteDoc } from '../domain/schemas.ts';
 import { ABILITY_LABELS, abilityModifier, formatModifier } from '../domain/schemas.ts';
@@ -25,6 +26,9 @@ interface PartyAndNotesViewProps {
   playerNotes: PlayerNoteDoc[];
   hideDmSecrets: boolean;
   onNotify: (msg: string) => void;
+  onOpenCreator: () => void;
+  onOpenSheet: (characterId: string) => void;
+  onOpenHub: () => void;
 }
 
 const ABILITY_ORDER: AbilityKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
@@ -35,6 +39,9 @@ export function PartyAndNotesView({
   playerNotes,
   hideDmSecrets,
   onNotify,
+  onOpenCreator,
+  onOpenSheet,
+  onOpenHub,
 }: PartyAndNotesViewProps) {
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
@@ -67,14 +74,34 @@ export function PartyAndNotesView({
   return (
     <div className="space-y-8">
       <section>
-        <div className="mb-4">
-          <h1 className="flex items-center gap-2 font-display text-2xl font-bold text-text-primary">
-            <UserRound className="h-6 w-6 text-gold" aria-hidden="true" />
-            Grupo y Personajes
-          </h1>
-          <p className="mt-1 text-sm text-text-muted">
-            Vista rápida de PG, CA y modificadores automáticos 5e/2024. Los personajes marcados como &quot;Local&quot; se protegen durante los Merge del DM.
-          </p>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="flex items-center gap-2 font-display text-2xl font-bold text-text-primary">
+              <UserRound className="h-6 w-6 text-gold" aria-hidden="true" />
+              Grupo y Personajes
+            </h1>
+            <p className="mt-1 text-sm text-text-muted">
+              Vista rápida de PG, CA y modificadores automáticos 5e/2024. Los personajes marcados como &quot;Local&quot; se protegen durante los Merge del DM.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onOpenHub}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
+            >
+              <Users className="h-4 w-4" aria-hidden="true" />
+              Ver Bóveda Global
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCreator}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-gold px-4 text-xs font-semibold text-[#11131a] hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Crear Personaje
+            </button>
+          </div>
         </div>
 
         {visibleCharacters.length === 0 ? (
@@ -181,8 +208,15 @@ export function PartyAndNotesView({
                         onChange={() => void toggleLocalPlayerCharacter(db, char.id)}
                         className="h-4 w-4 rounded border-subtle"
                       />
-                      <span>Es mi personaje local (proteger al importar JSON del DM)</span>
+                      <span>Personaje local (proteger en Merge)</span>
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSheet(char.id)}
+                      className="min-h-8 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a] hover:opacity-90"
+                    >
+                      Abrir Hoja Completa
+                    </button>
                   </div>
                 </article>
               );

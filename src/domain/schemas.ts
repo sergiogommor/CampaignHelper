@@ -31,6 +31,20 @@ export type QuestStatus = z.infer<typeof QuestStatusSchema>;
 export const CharacterKindSchema = z.enum(['pc', 'companion', 'npc_sheet']);
 export type CharacterKind = z.infer<typeof CharacterKindSchema>;
 
+export const ClassSourceSchema = z.enum([
+  'phb2024',
+  'partnered_blood_hunter',
+  'third_party',
+  'custom',
+]);
+export type ClassSource = z.infer<typeof ClassSourceSchema>;
+
+export const CreatureTypeSchema = z.enum(['humanoid', 'construct']);
+export type CreatureType = z.infer<typeof CreatureTypeSchema>;
+
+export const CharacterSizeSchema = z.enum(['Small', 'Medium']);
+export type CharacterSize = z.infer<typeof CharacterSizeSchema>;
+
 export const AbilityKeySchema = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']);
 export type AbilityKey = z.infer<typeof AbilityKeySchema>;
 
@@ -304,6 +318,15 @@ export const CharacterDocSchema = z.object({
   className: z.string().max(100),
   subclass: z.string().max(100).optional(),
   background: z.string().max(100).optional(),
+  alignment: z.string().max(60).optional(),
+  originFeat: z.string().max(120).optional(),
+  creatureType: CreatureTypeSchema.optional(),
+  size: CharacterSizeSchema.optional(),
+  languages: z.array(z.string().max(60)).optional(),
+  toolProficiencies: z.array(z.string().max(100)).optional(),
+  classSource: ClassSourceSchema.optional(),
+  spellcastingAbility: AbilityKeySchema.optional(),
+  activeCrimsonRite: z.string().max(100).optional(),
   level: z.number().int().min(1).max(20),
   proficiencyBonus: z.number().int().min(2).max(6),
   armorClass: z.number().int().min(1).max(40),
@@ -341,6 +364,15 @@ export const PublicCharacterPayloadSchema = z
     className: z.string().max(100),
     subclass: z.string().max(100).optional(),
     background: z.string().max(100).optional(),
+    alignment: z.string().max(60).optional(),
+    originFeat: z.string().max(120).optional(),
+    creatureType: CreatureTypeSchema.optional(),
+    size: CharacterSizeSchema.optional(),
+    languages: z.array(z.string().max(60)).optional(),
+    toolProficiencies: z.array(z.string().max(100)).optional(),
+    classSource: ClassSourceSchema.optional(),
+    spellcastingAbility: AbilityKeySchema.optional(),
+    activeCrimsonRite: z.string().max(100).optional(),
     level: z.number().int().min(1).max(20),
     proficiencyBonus: z.number().int().min(2).max(6),
     armorClass: z.number().int().min(1).max(40),
@@ -481,10 +513,22 @@ export const PlayerCharacterReturnBundleSchema = z
   .strict();
 export type PlayerCharacterReturnBundle = z.infer<typeof PlayerCharacterReturnBundleSchema>;
 
+export const StandaloneCharacterBundleSchema = z
+  .object({
+    schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+    bundleType: z.literal('standalone_character'),
+    exportedAt: IsoDateTimeSchema,
+    appName: z.literal('arcana-vault'),
+    character: PublicCharacterPayloadSchema,
+  })
+  .strict();
+export type StandaloneCharacterBundle = z.infer<typeof StandaloneCharacterBundleSchema>;
+
 export const PortableJsonBundleSchema = z.discriminatedUnion('bundleType', [
   DmFullBackupBundleSchema,
   PlayerSyncBundleSchema,
   PlayerCharacterReturnBundleSchema,
+  StandaloneCharacterBundleSchema,
 ]);
 export type PortableJsonBundle = z.infer<typeof PortableJsonBundleSchema>;
 
@@ -498,6 +542,11 @@ export function abilityModifier(score: number): number {
 
 export function formatModifier(mod: number): string {
   return mod >= 0 ? `+${mod}` : `${mod}`;
+}
+
+export function proficiencyBonusForLevel(level: number): number {
+  const clamped = Math.max(1, Math.min(20, Math.floor(level)));
+  return Math.ceil(clamped / 4) + 1;
 }
 
 export function slugify(input: string): string {
@@ -545,4 +594,68 @@ export const BUNDLE_TYPE_LABELS: Readonly<
   dm_full_backup: 'Respaldo Completo (Solo DM)',
   player_sync: 'Paquete Público para Jugadores',
   player_character_return: 'Retorno de Personaje y Notas del Jugador',
+  standalone_character: 'Ficha de Personaje Portátil',
+};
+
+export interface SkillDefinition {
+  key: SkillKey;
+  label: string;
+  ability: AbilityKey;
+}
+
+export const SKILL_DEFINITIONS: ReadonlyArray<SkillDefinition> = [
+  { key: 'acrobatics', label: 'Acrobacias', ability: 'dex' },
+  { key: 'arcana', label: 'Conocimiento arcano', ability: 'int' },
+  { key: 'athletics', label: 'Atletismo', ability: 'str' },
+  { key: 'deception', label: 'Engaño', ability: 'cha' },
+  { key: 'history', label: 'Historia', ability: 'int' },
+  { key: 'performance', label: 'Interpretación', ability: 'cha' },
+  { key: 'intimidation', label: 'Intimidación', ability: 'cha' },
+  { key: 'investigation', label: 'Investigación', ability: 'int' },
+  { key: 'sleightOfHand', label: 'Juego de manos', ability: 'dex' },
+  { key: 'medicine', label: 'Medicina', ability: 'wis' },
+  { key: 'nature', label: 'Naturaleza', ability: 'int' },
+  { key: 'perception', label: 'Percepción', ability: 'wis' },
+  { key: 'insight', label: 'Perspicacia', ability: 'wis' },
+  { key: 'persuasion', label: 'Persuasión', ability: 'cha' },
+  { key: 'religion', label: 'Religión', ability: 'int' },
+  { key: 'stealth', label: 'Sigilo', ability: 'dex' },
+  { key: 'survival', label: 'Supervivencia', ability: 'wis' },
+  { key: 'animalHandling', label: 'Trato con animales', ability: 'wis' },
+];
+
+export const CONDITION_LABELS: Readonly<Record<Condition, string>> = {
+  blinded: 'Cegado',
+  charmed: 'Hechizado',
+  deafened: 'Ensordecido',
+  exhaustion: 'Cansancio',
+  frightened: 'Asustado',
+  grappled: 'Agarrado',
+  incapacitated: 'Incapacitado',
+  invisible: 'Invisible',
+  paralyzed: 'Paralizado',
+  petrified: 'Petrificado',
+  poisoned: 'Envenenado',
+  prone: 'Derribado',
+  restrained: 'Apresado',
+  stunned: 'Aturdido',
+  unconscious: 'Inconsciente',
+  concentrating: 'Concentración',
+};
+
+export const CLASS_SOURCE_LABELS: Readonly<Record<ClassSource, string>> = {
+  phb2024: 'PHB 2024',
+  partnered_blood_hunter: 'Blood Hunter (Critical Role)',
+  third_party: '3rd Party',
+  custom: 'Personalizada',
+};
+
+export const CREATURE_TYPE_LABELS: Readonly<Record<CreatureType, string>> = {
+  humanoid: 'Humanoide',
+  construct: 'Constructo',
+};
+
+export const SIZE_LABELS: Readonly<Record<CharacterSize, string>> = {
+  Small: 'Pequeño',
+  Medium: 'Mediano',
 };

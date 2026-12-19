@@ -1,22 +1,42 @@
 import Dexie, { type Table } from 'dexie';
 import {
+  type AbilityKey,
+  type AbilityScores,
   type CampaignDoc,
   type CampaignRole,
   type CharacterDoc,
+  type CharacterFeature,
+  type CharacterKind,
+  type CharacterSize,
+  type ClassSource,
+  type Condition,
+  type CreatureType,
+  type Currency,
   type DiceRollDoc,
   type EncounterDoc,
   type InventoryItem,
   type LoreCategory,
   type LoreDoc,
   type PlayerNoteDoc,
+  type ProficiencyLevel,
   type QuestDoc,
   type QuestStatus,
   type SessionDoc,
+  type SkillKey,
+  type SpellSlot,
   type SystemEdition,
   type TimelineEvent,
   type Visibility,
+  proficiencyBonusForLevel,
   slugify,
 } from '../domain/schemas.ts';
+import { getHemocraftDieSides } from '../data/compendium2024.ts';
+
+/**
+ * ID reservado para personajes guardados en la Bóveda Personal del jugador
+ * sin asignar todavía a una campaña concreta.
+ */
+export const VAULT_CAMPAIGN_ID = 'vault_unassigned' as const;
 
 export class ArcanaVaultDB extends Dexie {
   campaigns!: Table<CampaignDoc, string>;
@@ -429,6 +449,291 @@ export async function toggleLocalPlayerCharacter(
     isLocalPlayerCharacter: !character.isLocalPlayerCharacter,
     updatedAt: nowIso(),
   });
+}
+
+export interface CreateCharacterInput {
+  campaignId: string;
+  kind?: CharacterKind;
+  name: string;
+  playerName?: string;
+  species: string;
+  className: string;
+  subclass?: string;
+  background?: string;
+  alignment?: string;
+  originFeat?: string;
+  creatureType?: CreatureType;
+  size?: CharacterSize;
+  languages?: string[];
+  toolProficiencies?: string[];
+  classSource?: ClassSource;
+  spellcastingAbility?: AbilityKey;
+  level: number;
+  armorClass: number;
+  speed: number;
+  maxHp: number;
+  hitDice: string;
+  abilities: AbilityScores;
+  savingThrowProficiencies: AbilityKey[];
+  skillProficiencies: Partial<Record<SkillKey, ProficiencyLevel>>;
+  spellSlots: SpellSlot[];
+  features: CharacterFeature[];
+  inventory: InventoryItem[];
+  currency: Currency;
+  conditions?: Condition[];
+  heroicInspiration?: boolean;
+  isLocalPlayerCharacter?: boolean;
+  visibility?: Visibility;
+  dmNotes?: string;
+}
+
+export async function createCharacter(
+  targetDb: ArcanaVaultDB,
+  input: CreateCharacterInput,
+): Promise<CharacterDoc> {
+  const timestamp = nowIso();
+  const level = Math.max(1, Math.min(20, Math.floor(input.level)));
+  const maxHp = Math.max(1, Math.floor(input.maxHp));
+  const doc: CharacterDoc = {
+    id: createId('char'),
+    campaignId: input.campaignId || VAULT_CAMPAIGN_ID,
+    kind: input.kind ?? 'pc',
+    name: input.name.trim(),
+    playerName: input.playerName?.trim() || undefined,
+    species: input.species.trim(),
+    className: input.className.trim(),
+    subclass: input.subclass?.trim() || undefined,
+    background: input.background?.trim() || undefined,
+    alignment: input.alignment?.trim() || undefined,
+    originFeat: input.originFeat?.trim() || undefined,
+    creatureType: input.creatureType,
+    size: input.size,
+    languages: input.languages?.map((l) => l.trim()).filter(Boolean),
+    toolProficiencies: input.toolProficiencies?.map((t) => t.trim()).filter(Boolean),
+    classSource: input.classSource,
+    spellcastingAbility: input.spellcastingAbility,
+    level,
+    proficiencyBonus: proficiencyBonusForLevel(level),
+    armorClass: Math.max(1, Math.min(40, Math.floor(input.armorClass))),
+    speed: Math.max(0, Math.min(200, Math.floor(input.speed))),
+    heroicInspiration: input.heroicInspiration ?? false,
+    hitPoints: {
+      current: maxHp,
+      max: maxHp,
+      temp: 0,
+      hitDice: input.hitDice.trim() || `${level}d8`,
+    },
+    abilities: structuredClone(input.abilities),
+    savingThrowProficiencies: [...input.savingThrowProficiencies],
+    skillProficiencies: structuredClone(input.skillProficiencies),
+    spellSlots: structuredClone(input.spellSlots),
+    features: structuredClone(input.features),
+    inventory: structuredClone(input.inventory),
+    currency: structuredClone(input.currency),
+    conditions: [...(input.conditions ?? [])],
+    isLocalPlayerCharacter: input.isLocalPlayerCharacter ?? true,
+    visibility: input.visibility ?? 'public',
+    dmNotes: input.dmNotes?.trim() || undefined,
+    updatedAt: timestamp,
+  };
+  await targetDb.characters.put(doc);
+  return doc;
+}
+
+export async function updateCharacter(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  patch: Partial<Omit<CharacterDoc, 'id' | 'updatedAt'>>,
+): Promise<CharacterDoc | undefined> {
+  const existing = await targetDb.characters.get(characterId);
+  if (!existing) return undefined;
+  const nextLevel = patch.level ?? existing.level;
+  const updated: CharacterDoc = {
+    ...existing,
+    ...patch,
+    level: nextLevel,
+    proficiencyBonus:
+      patch.proficiencyBonus ??
+      (patch.level !== undefined
+        ? proficiencyBonusForLevel(nextLevel)
+        : existing.proficiencyBonus),
+    updatedAt: nowIso(),
+  };
+  await targetDb.characters.put(updated);
+  return updated;
+}
+
+export async function deleteCharacter(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+): Promise<void> {
+  await targetDb.characters.delete(characterId);
+}
+
+export async function cloneCharacterToCampaign(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  targetCampaignId: string,
+): Promise<CharacterDoc> {
+  const source = await targetDb.characters.get(characterId);
+  if (!source) {
+    throw new Error(`No se encontró el personaje ${characterId} para clonar.`);
+  }
+  const cloned: CharacterDoc = {
+    ...structuredClone(source),
+    id: createId('char'),
+    campaignId: targetCampaignId || VAULT_CAMPAIGN_ID,
+    isLocalPlayerCharacter: true,
+    visibility: 'public',
+    dmNotes: undefined,
+    updatedAt: nowIso(),
+  };
+  await targetDb.characters.put(cloned);
+  return cloned;
+}
+
+export async function moveCharacterToCampaign(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  targetCampaignId: string,
+): Promise<CharacterDoc | undefined> {
+  const source = await targetDb.characters.get(characterId);
+  if (!source) return undefined;
+  const updated: CharacterDoc = {
+    ...source,
+    campaignId: targetCampaignId || VAULT_CAMPAIGN_ID,
+    updatedAt: nowIso(),
+  };
+  await targetDb.characters.put(updated);
+  return updated;
+}
+
+export async function performCharacterRest(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  restType: 'short' | 'long',
+): Promise<CharacterDoc | undefined> {
+  const character = await targetDb.characters.get(characterId);
+  if (!character) return undefined;
+
+  const isWarlock = character.className.toLowerCase().includes('brujo') ||
+    character.className.toLowerCase().includes('warlock');
+  const isHuman = character.species.toLowerCase().includes('humano') ||
+    character.species.toLowerCase().includes('human');
+
+  const nextSlots =
+    restType === 'long' || isWarlock
+      ? character.spellSlots.map((slot) => ({ ...slot, used: 0 }))
+      : character.spellSlots;
+
+  const nextHp =
+    restType === 'long'
+      ? {
+          ...character.hitPoints,
+          current: character.hitPoints.max,
+          temp: 0,
+        }
+      : character.hitPoints;
+
+  const updated: CharacterDoc = {
+    ...character,
+    hitPoints: nextHp,
+    spellSlots: nextSlots,
+    activeCrimsonRite: undefined,
+    heroicInspiration:
+      restType === 'long' && isHuman ? true : character.heroicInspiration,
+    updatedAt: nowIso(),
+  };
+  await targetDb.characters.put(updated);
+  return updated;
+}
+
+export async function activateBloodHunterCrimsonRite(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  riteName: string,
+): Promise<{ character: CharacterDoc; roll: DiceRollDoc }> {
+  const character = await targetDb.characters.get(characterId);
+  if (!character) {
+    throw new Error(`No se encontró el personaje ${characterId}.`);
+  }
+  const sides = getHemocraftDieSides(character.level);
+  const rolled = Math.floor(Math.random() * sides) + 1;
+  const nextCurrentHp = Math.max(0, character.hitPoints.current - rolled);
+  const timestamp = nowIso();
+
+  const updated: CharacterDoc = {
+    ...character,
+    hitPoints: {
+      ...character.hitPoints,
+      current: nextCurrentHp,
+    },
+    activeCrimsonRite: riteName,
+    updatedAt: timestamp,
+  };
+  const rollDoc: DiceRollDoc = {
+    id: createId('roll'),
+    campaignId: character.campaignId,
+    label: `${character.name} · Crimson Rite (${riteName})`,
+    expression: `1d${sides}`,
+    mode: 'normal',
+    rolls: [rolled],
+    modifier: 0,
+    total: rolled,
+    isSecretDmRoll: false,
+    createdAt: timestamp,
+  };
+
+  await targetDb.transaction(
+    'rw',
+    [targetDb.characters, targetDb.diceLogs],
+    async () => {
+      await targetDb.characters.put(updated);
+      await targetDb.diceLogs.put(rollDoc);
+    },
+  );
+  return { character: updated, roll: rollDoc };
+}
+
+export async function rollCharacterCheck(
+  targetDb: ArcanaVaultDB,
+  params: {
+    campaignId: string;
+    characterName: string;
+    label: string;
+    modifier: number;
+    mode: 'normal' | 'advantage' | 'disadvantage';
+    isSecretDmRoll?: boolean;
+  },
+): Promise<DiceRollDoc> {
+  const d20 = () => Math.floor(Math.random() * 20) + 1;
+  const rolls: number[] =
+    params.mode === 'normal' ? [d20()] : [d20(), d20()];
+  const chosen =
+    params.mode === 'advantage'
+      ? Math.max(...rolls)
+      : params.mode === 'disadvantage'
+        ? Math.min(...rolls)
+        : rolls[0];
+  const rollDoc: DiceRollDoc = {
+    id: createId('roll'),
+    campaignId: params.campaignId,
+    label: `${params.characterName} · ${params.label}`,
+    expression:
+      params.modifier === 0
+        ? '1d20'
+        : params.modifier > 0
+          ? `1d20+${params.modifier}`
+          : `1d20${params.modifier}`,
+    mode: params.mode,
+    rolls,
+    modifier: params.modifier,
+    total: chosen + params.modifier,
+    isSecretDmRoll: params.isSecretDmRoll ?? false,
+    createdAt: nowIso(),
+  };
+  await targetDb.diceLogs.put(rollDoc);
+  return rollDoc;
 }
 
 export async function createPlayerNote(

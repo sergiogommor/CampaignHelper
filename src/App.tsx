@@ -26,6 +26,10 @@ import { CampaignOverviewView } from './components/CampaignOverviewView.tsx';
 import { SessionDiaryView } from './components/SessionDiaryView.tsx';
 import { LorePreviewView } from './components/LorePreviewView.tsx';
 import { PartyAndNotesView } from './components/PartyAndNotesView.tsx';
+import { CharactersHubView } from './components/CharactersHubView.tsx';
+import { CharacterCreatorModal } from './components/CharacterCreatorModal.tsx';
+import { CharacterSheetModal } from './components/CharacterSheetModal.tsx';
+import { VAULT_CAMPAIGN_ID } from './db/database.ts';
 
 const ACTIVE_CAMPAIGN_KEY = 'arcana-active-campaign-id';
 
@@ -44,6 +48,8 @@ export function App() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [newCampaignOpen, setNewCampaignOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [openSheetCharId, setOpenSheetCharId] = useState<string | null>(null);
   const [ioModalOpen, setIoModalOpen] = useState(false);
   const [ioInitialTab, setIoInitialTab] = useState<'import' | 'export'>('import');
   const [statusMessage, setStatusMessage] = useState('');
@@ -82,12 +88,16 @@ export function App() {
       [activeId],
     ) ?? [];
 
-  const characters: CharacterDoc[] =
-    useLiveQuery(
-      async (): Promise<CharacterDoc[]> =>
-        activeId ? db.characters.where('campaignId').equals(activeId).toArray() : [],
-      [activeId],
-    ) ?? [];
+  const allCharacters: CharacterDoc[] =
+    useLiveQuery(async (): Promise<CharacterDoc[]> => db.characters.toArray(), []) ?? [];
+
+  const characters: CharacterDoc[] = activeId
+    ? allCharacters.filter((c) => c.campaignId === activeId)
+    : [];
+
+  const openSheetCharacter = openSheetCharId
+    ? (allCharacters.find((c) => c.id === openSheetCharId) ?? null)
+    : null;
 
   const playerNotes: PlayerNoteDoc[] =
     useLiveQuery(
@@ -209,33 +219,53 @@ export function App() {
           </div>
 
           {/* Navegación principal */}
-          {activeCampaign ? (
-            <nav aria-label="Principal">
-              <ul className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = section === item.id;
-                  return (
-                    <li key={item.id} className="shrink-0">
-                      <button
-                        type="button"
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => setSection(item.id)}
-                        className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors ${
-                          active
-                            ? 'bg-elevated text-gold border border-gold/40'
-                            : 'border border-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </nav>
-          ) : null}
+          <nav aria-label="Principal">
+            <ul className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+              {activeCampaign
+                ? navItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = section === item.id;
+                    return (
+                      <li key={item.id} className="shrink-0">
+                        <button
+                          type="button"
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => setSection(item.id)}
+                          className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors ${
+                            active
+                              ? 'bg-elevated text-gold border border-gold/40'
+                              : 'border border-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </button>
+                      </li>
+                    );
+                  })
+                : null}
+              <li className="shrink-0">
+                <button
+                  type="button"
+                  aria-current={section === 'characters' ? 'page' : undefined}
+                  onClick={() => setSection('characters')}
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+                    section === 'characters'
+                      ? 'bg-elevated text-gold border border-gold/40'
+                      : 'border border-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Mis Personajes</span>
+                  </span>
+                  <span className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-[11px] text-gold">
+                    {allCharacters.length}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </nav>
 
           {/* Acciones rápidas */}
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
@@ -369,6 +399,14 @@ export function App() {
             <p className="py-12 text-center text-sm text-text-muted">
               Abriendo base de datos local IndexedDB...
             </p>
+          ) : section === 'characters' ? (
+            <CharactersHubView
+              characters={allCharacters}
+              campaigns={campaigns}
+              onOpenCreator={() => setCreatorOpen(true)}
+              onOpenSheet={(charId) => setOpenSheetCharId(charId)}
+              onNotify={notify}
+            />
           ) : !activeCampaign ? (
             <section className="arcane-header-bg mx-auto max-w-2xl rounded-3xl border border-subtle bg-surface p-8 text-center shadow-xl">
               <Sparkles className="mx-auto h-10 w-10 text-gold" aria-hidden="true" />
@@ -376,10 +414,18 @@ export function App() {
                 Bienvenido a Grimorio Local
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-text-muted sm:text-base">
-                Gestiona tus campañas de <strong>Dungeons &amp; Dragons (5e / 2024)</strong> directamente en tu navegador sobre IndexedDB (NoSQL). Sin cuentas, sin nube y compartiendo avances mediante archivos JSON validados con Zod.
+                Gestiona tus campañas y personajes de <strong>Dungeons &amp; Dragons (5e / 2024)</strong> directamente en tu navegador sobre IndexedDB (NoSQL). Sin cuentas, sin nube y compartiendo avances mediante archivos JSON validados con Zod.
               </p>
 
               <div className="mt-7 flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCreatorOpen(true)}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald px-5 text-sm font-semibold text-[#0d1412] hover:opacity-90"
+                >
+                  <UserRound className="h-4 w-4" aria-hidden="true" />
+                  Crear Personaje (PHB 2024 / Warforged / Blood Hunter)
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleLoadDemo()}
@@ -405,7 +451,7 @@ export function App() {
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-subtle bg-canvas px-5 text-sm font-medium text-text-primary hover:border-gold"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  Crear desde cero
+                  Crear campaña desde cero
                 </button>
               </div>
             </section>
@@ -444,6 +490,9 @@ export function App() {
               playerNotes={playerNotes}
               hideDmSecrets={hideDmSecrets}
               onNotify={notify}
+              onOpenCreator={() => setCreatorOpen(true)}
+              onOpenSheet={(charId) => setOpenSheetCharId(charId)}
+              onOpenHub={() => setSection('characters')}
             />
           )}
         </main>
@@ -455,11 +504,19 @@ export function App() {
         initialTab={ioInitialTab}
         onClose={() => setIoModalOpen(false)}
         activeCampaign={activeCampaign}
+        campaigns={campaigns ?? []}
         characters={characters}
         playerNotes={playerNotes}
-        onImported={(campId, message) => {
-          setSelectedCampaignId(campId);
-          setPreviewAsPlayer(false);
+        onImported={(campId, message, bundleType) => {
+          if (bundleType === 'standalone_character') {
+            setSection('characters');
+            if (campId !== VAULT_CAMPAIGN_ID) {
+              setSelectedCampaignId(campId);
+            }
+          } else {
+            setSelectedCampaignId(campId);
+            setPreviewAsPlayer(false);
+          }
           notify(message);
         }}
       />
@@ -484,6 +541,36 @@ export function App() {
           setSection('overview');
           setPreviewAsPlayer(false);
           notify('Nueva campaña creada y guardada en IndexedDB.');
+        }}
+      />
+
+      <CharacterCreatorModal
+        open={creatorOpen}
+        onClose={() => setCreatorOpen(false)}
+        campaigns={campaigns ?? []}
+        defaultCampaignId={section === 'characters' ? VAULT_CAMPAIGN_ID : activeId}
+        onCreated={(charId, campId, charName) => {
+          notify(`Personaje "${charName}" creado correctamente.`);
+          if (campId === VAULT_CAMPAIGN_ID) {
+            setSection('characters');
+          }
+          setOpenSheetCharId(charId);
+        }}
+      />
+
+      <CharacterSheetModal
+        character={openSheetCharacter}
+        open={openSheetCharacter !== null}
+        onClose={() => setOpenSheetCharId(null)}
+        campaigns={campaigns ?? []}
+        isDmView={isDm && !hideDmSecrets}
+        onNotify={notify}
+        onChangedCampaign={(nextCampId) => {
+          if (nextCampId === VAULT_CAMPAIGN_ID) {
+            setSection('characters');
+          } else {
+            setSelectedCampaignId(nextCampId);
+          }
         }}
       />
     </div>
