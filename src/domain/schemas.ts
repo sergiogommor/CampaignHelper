@@ -1,0 +1,548 @@
+import { z } from 'zod';
+
+/**
+ * Versión actual del esquema oficial JSON portátil.
+ * Incrementar cuando se introduzcan cambios incompatibles para ejecutar migraciones.
+ */
+export const CURRENT_SCHEMA_VERSION = 1 as const;
+
+export const VisibilitySchema = z.enum(['public', 'dm_only']);
+export type Visibility = z.infer<typeof VisibilitySchema>;
+
+export const SystemEditionSchema = z.enum(['5e-2014', '5e-2024']);
+export type SystemEdition = z.infer<typeof SystemEditionSchema>;
+
+export const CampaignRoleSchema = z.enum(['dm', 'player']);
+export type CampaignRole = z.infer<typeof CampaignRoleSchema>;
+
+export const LoreCategorySchema = z.enum([
+  'npc',
+  'faction',
+  'location',
+  'deity',
+  'item',
+  'lore',
+]);
+export type LoreCategory = z.infer<typeof LoreCategorySchema>;
+
+export const QuestStatusSchema = z.enum(['active', 'completed', 'failed']);
+export type QuestStatus = z.infer<typeof QuestStatusSchema>;
+
+export const CharacterKindSchema = z.enum(['pc', 'companion', 'npc_sheet']);
+export type CharacterKind = z.infer<typeof CharacterKindSchema>;
+
+export const AbilityKeySchema = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']);
+export type AbilityKey = z.infer<typeof AbilityKeySchema>;
+
+export const SkillKeySchema = z.enum([
+  'acrobatics',
+  'animalHandling',
+  'arcana',
+  'athletics',
+  'deception',
+  'history',
+  'insight',
+  'intimidation',
+  'investigation',
+  'medicine',
+  'nature',
+  'perception',
+  'performance',
+  'persuasion',
+  'religion',
+  'sleightOfHand',
+  'stealth',
+  'survival',
+]);
+export type SkillKey = z.infer<typeof SkillKeySchema>;
+
+export const ProficiencyLevelSchema = z.enum(['none', 'proficient', 'expertise']);
+export type ProficiencyLevel = z.infer<typeof ProficiencyLevelSchema>;
+
+export const ConditionSchema = z.enum([
+  'blinded',
+  'charmed',
+  'deafened',
+  'exhaustion',
+  'frightened',
+  'grappled',
+  'incapacitated',
+  'invisible',
+  'paralyzed',
+  'petrified',
+  'poisoned',
+  'prone',
+  'restrained',
+  'stunned',
+  'unconscious',
+  'concentrating',
+]);
+export type Condition = z.infer<typeof ConditionSchema>;
+
+const IsoDateTimeSchema = z.string().min(10).max(40);
+const NonEmptyIdSchema = z.string().min(1).max(120);
+
+export const CurrencySchema = z.object({
+  cp: z.number().int().min(0).default(0),
+  sp: z.number().int().min(0).default(0),
+  ep: z.number().int().min(0).default(0),
+  gp: z.number().int().min(0).default(0),
+  pp: z.number().int().min(0).default(0),
+});
+export type Currency = z.infer<typeof CurrencySchema>;
+
+export const InventoryItemSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(160),
+  quantity: z.number().int().min(0),
+  weight: z.number().min(0).optional(),
+  isMagical: z.boolean().default(false),
+  rarity: z
+    .enum(['common', 'uncommon', 'rare', 'very_rare', 'legendary', 'artifact'])
+    .optional(),
+  attuned: z.boolean().optional(),
+  description: z.string().max(4000),
+  visibility: VisibilitySchema,
+});
+export type InventoryItem = z.infer<typeof InventoryItemSchema>;
+
+export const PublicInventoryItemSchema = InventoryItemSchema.extend({
+  visibility: z.literal('public'),
+}).strict();
+export type PublicInventoryItem = z.infer<typeof PublicInventoryItemSchema>;
+
+export const TimelineEventSchema = z.object({
+  id: NonEmptyIdSchema,
+  inGameDate: z.string().min(1).max(100),
+  title: z.string().min(1).max(160),
+  description: z.string().max(4000),
+  visibility: VisibilitySchema,
+});
+export type TimelineEvent = z.infer<typeof TimelineEventSchema>;
+
+export const PublicTimelineEventSchema = TimelineEventSchema.extend({
+  visibility: z.literal('public'),
+}).strict();
+export type PublicTimelineEvent = z.infer<typeof PublicTimelineEventSchema>;
+
+export const QuestDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  title: z.string().min(1).max(180),
+  status: QuestStatusSchema,
+  summary: z.string().max(4000),
+  reward: z.string().max(600).optional(),
+  visibility: VisibilitySchema,
+  dmNotes: z.string().max(8000).optional(),
+});
+export type QuestDoc = z.infer<typeof QuestDocSchema>;
+
+export const PublicQuestSchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    title: z.string().min(1).max(180),
+    status: QuestStatusSchema,
+    summary: z.string().max(4000),
+    reward: z.string().max(600).optional(),
+    visibility: z.literal('public'),
+  })
+  .strict();
+export type PublicQuest = z.infer<typeof PublicQuestSchema>;
+
+export const CampaignDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  title: z.string().min(1).max(160),
+  setting: z.string().max(160),
+  systemEdition: SystemEditionSchema,
+  role: CampaignRoleSchema,
+  dmName: z.string().max(120).optional(),
+  inGameDate: z.string().max(120),
+  synopsis: z.string().max(10000),
+  sharedNotes: z.string().max(20000),
+  timeline: z.array(TimelineEventSchema),
+  quests: z.array(QuestDocSchema),
+  partyCurrency: CurrencySchema,
+  partyInventory: z.array(InventoryItemSchema),
+  dmPrivateNotes: z.string().max(30000).optional(),
+  syncRevision: z.number().int().min(1),
+  createdAt: IsoDateTimeSchema,
+  updatedAt: IsoDateTimeSchema,
+});
+export type CampaignDoc = z.infer<typeof CampaignDocSchema>;
+
+export const PublicCampaignPayloadSchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    title: z.string().min(1).max(160),
+    setting: z.string().max(160),
+    systemEdition: SystemEditionSchema,
+    dmName: z.string().max(120).optional(),
+    inGameDate: z.string().max(120),
+    synopsis: z.string().max(10000),
+    sharedNotes: z.string().max(20000),
+    timeline: z.array(PublicTimelineEventSchema),
+    quests: z.array(PublicQuestSchema),
+    partyCurrency: CurrencySchema.strict(),
+    partyInventory: z.array(PublicInventoryItemSchema),
+    syncRevision: z.number().int().min(1),
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .strict();
+export type PublicCampaignPayload = z.infer<typeof PublicCampaignPayloadSchema>;
+
+export const SessionDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  campaignId: NonEmptyIdSchema,
+  sessionNumber: z.number().int().min(1),
+  title: z.string().min(1).max(180),
+  playedAt: z.string().max(40).optional(),
+  summary: z.string().max(15000),
+  highlights: z.array(z.string().max(500)),
+  lootAwarded: z.array(z.string().max(300)),
+  xpOrMilestone: z.string().max(200).optional(),
+  visibility: VisibilitySchema,
+  dmNotes: z.string().max(20000).optional(),
+  updatedAt: IsoDateTimeSchema,
+});
+export type SessionDoc = z.infer<typeof SessionDocSchema>;
+
+export const PublicSessionPayloadSchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    campaignId: NonEmptyIdSchema,
+    sessionNumber: z.number().int().min(1),
+    title: z.string().min(1).max(180),
+    playedAt: z.string().max(40).optional(),
+    summary: z.string().max(15000),
+    highlights: z.array(z.string().max(500)),
+    lootAwarded: z.array(z.string().max(300)),
+    xpOrMilestone: z.string().max(200).optional(),
+    visibility: z.literal('public'),
+    updatedAt: IsoDateTimeSchema,
+  })
+  .strict();
+export type PublicSessionPayload = z.infer<typeof PublicSessionPayloadSchema>;
+
+export const LoreBlockSchema = z.object({
+  id: NonEmptyIdSchema,
+  heading: z.string().max(160).optional(),
+  markdown: z.string().max(15000),
+  visibility: VisibilitySchema,
+});
+export type LoreBlock = z.infer<typeof LoreBlockSchema>;
+
+export const PublicLoreBlockSchema = LoreBlockSchema.extend({
+  visibility: z.literal('public'),
+}).strict();
+export type PublicLoreBlock = z.infer<typeof PublicLoreBlockSchema>;
+
+export const LoreDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  campaignId: NonEmptyIdSchema,
+  category: LoreCategorySchema,
+  title: z.string().min(1).max(180),
+  slug: z.string().min(1).max(180),
+  summary: z.string().max(2000),
+  blocks: z.array(LoreBlockSchema),
+  tags: z.array(z.string().max(60)),
+  linkedEntityIds: z.array(NonEmptyIdSchema),
+  visibility: VisibilitySchema,
+  dmNotes: z.string().max(15000).optional(),
+  updatedAt: IsoDateTimeSchema,
+});
+export type LoreDoc = z.infer<typeof LoreDocSchema>;
+
+export const PublicLorePayloadSchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    campaignId: NonEmptyIdSchema,
+    category: LoreCategorySchema,
+    title: z.string().min(1).max(180),
+    slug: z.string().min(1).max(180),
+    summary: z.string().max(2000),
+    blocks: z.array(PublicLoreBlockSchema),
+    tags: z.array(z.string().max(60)),
+    linkedEntityIds: z.array(NonEmptyIdSchema),
+    visibility: z.literal('public'),
+    updatedAt: IsoDateTimeSchema,
+  })
+  .strict();
+export type PublicLorePayload = z.infer<typeof PublicLorePayloadSchema>;
+
+export const AbilityScoresSchema = z.object({
+  str: z.number().int().min(1).max(30),
+  dex: z.number().int().min(1).max(30),
+  con: z.number().int().min(1).max(30),
+  int: z.number().int().min(1).max(30),
+  wis: z.number().int().min(1).max(30),
+  cha: z.number().int().min(1).max(30),
+});
+export type AbilityScores = z.infer<typeof AbilityScoresSchema>;
+
+export const SpellSlotSchema = z.object({
+  level: z.number().int().min(1).max(9),
+  max: z.number().int().min(0).max(10),
+  used: z.number().int().min(0).max(10),
+});
+export type SpellSlot = z.infer<typeof SpellSlotSchema>;
+
+export const CharacterFeatureSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(140),
+  source: z.string().max(120).optional(),
+  description: z.string().max(4000),
+});
+export type CharacterFeature = z.infer<typeof CharacterFeatureSchema>;
+
+export const CharacterDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  campaignId: NonEmptyIdSchema,
+  kind: CharacterKindSchema,
+  name: z.string().min(1).max(140),
+  playerName: z.string().max(120).optional(),
+  species: z.string().max(100),
+  className: z.string().max(100),
+  subclass: z.string().max(100).optional(),
+  background: z.string().max(100).optional(),
+  level: z.number().int().min(1).max(20),
+  proficiencyBonus: z.number().int().min(2).max(6),
+  armorClass: z.number().int().min(1).max(40),
+  speed: z.number().int().min(0).max(200),
+  heroicInspiration: z.boolean().default(false),
+  hitPoints: z.object({
+    current: z.number().int().min(0),
+    max: z.number().int().min(1),
+    temp: z.number().int().min(0),
+    hitDice: z.string().max(40),
+  }),
+  abilities: AbilityScoresSchema,
+  savingThrowProficiencies: z.array(AbilityKeySchema),
+  skillProficiencies: z.record(SkillKeySchema, ProficiencyLevelSchema),
+  spellSlots: z.array(SpellSlotSchema),
+  features: z.array(CharacterFeatureSchema),
+  inventory: z.array(InventoryItemSchema),
+  currency: CurrencySchema,
+  conditions: z.array(ConditionSchema),
+  isLocalPlayerCharacter: z.boolean(),
+  visibility: VisibilitySchema,
+  dmNotes: z.string().max(15000).optional(),
+  updatedAt: IsoDateTimeSchema,
+});
+export type CharacterDoc = z.infer<typeof CharacterDocSchema>;
+
+export const PublicCharacterPayloadSchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    campaignId: NonEmptyIdSchema,
+    kind: CharacterKindSchema,
+    name: z.string().min(1).max(140),
+    playerName: z.string().max(120).optional(),
+    species: z.string().max(100),
+    className: z.string().max(100),
+    subclass: z.string().max(100).optional(),
+    background: z.string().max(100).optional(),
+    level: z.number().int().min(1).max(20),
+    proficiencyBonus: z.number().int().min(2).max(6),
+    armorClass: z.number().int().min(1).max(40),
+    speed: z.number().int().min(0).max(200),
+    heroicInspiration: z.boolean(),
+    hitPoints: z
+      .object({
+        current: z.number().int().min(0),
+        max: z.number().int().min(1),
+        temp: z.number().int().min(0),
+        hitDice: z.string().max(40),
+      })
+      .strict(),
+    abilities: AbilityScoresSchema.strict(),
+    savingThrowProficiencies: z.array(AbilityKeySchema),
+    skillProficiencies: z.record(SkillKeySchema, ProficiencyLevelSchema),
+    spellSlots: z.array(SpellSlotSchema.strict()),
+    features: z.array(CharacterFeatureSchema.strict()),
+    inventory: z.array(PublicInventoryItemSchema),
+    currency: CurrencySchema.strict(),
+    conditions: z.array(ConditionSchema),
+    visibility: z.literal('public'),
+    updatedAt: IsoDateTimeSchema,
+  })
+  .strict();
+export type PublicCharacterPayload = z.infer<typeof PublicCharacterPayloadSchema>;
+
+/**
+ * Colección 100% local del jugador. Nunca es sobrescrita ni borrada por un player_sync.
+ */
+export const PlayerNoteDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  campaignId: NonEmptyIdSchema,
+  title: z.string().min(1).max(180),
+  content: z.string().max(25000),
+  tags: z.array(z.string().max(60)),
+  linkedEntityId: NonEmptyIdSchema.optional(),
+  pinned: z.boolean().default(false),
+  createdAt: IsoDateTimeSchema,
+  updatedAt: IsoDateTimeSchema,
+});
+export type PlayerNoteDoc = z.infer<typeof PlayerNoteDocSchema>;
+
+/**
+ * Colecciones preparadas e indexadas para Fases 3 y 4 (sin migraciones destructivas).
+ */
+export const EncounterCombatantSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(140),
+  kind: z.enum(['pc', 'ally', 'monster']),
+  initiative: z.number().int(),
+  hpCurrent: z.number().int().min(0),
+  hpMax: z.number().int().min(1),
+  hpTemp: z.number().int().min(0).default(0),
+  armorClass: z.number().int().min(1).max(40),
+  conditions: z.array(ConditionSchema),
+  isConcentrating: z.boolean().default(false),
+  visibility: VisibilitySchema,
+});
+export type EncounterCombatant = z.infer<typeof EncounterCombatantSchema>;
+
+export const EncounterDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  campaignId: NonEmptyIdSchema,
+  name: z.string().min(1).max(160),
+  round: z.number().int().min(1),
+  turnIndex: z.number().int().min(0),
+  status: z.enum(['draft', 'active', 'resolved']),
+  combatants: z.array(EncounterCombatantSchema),
+  visibility: VisibilitySchema,
+  dmNotes: z.string().max(15000).optional(),
+  updatedAt: IsoDateTimeSchema,
+});
+export type EncounterDoc = z.infer<typeof EncounterDocSchema>;
+
+export const DiceRollDocSchema = z.object({
+  id: NonEmptyIdSchema,
+  campaignId: NonEmptyIdSchema,
+  label: z.string().max(140),
+  expression: z.string().min(1).max(80),
+  mode: z.enum(['normal', 'advantage', 'disadvantage']),
+  rolls: z.array(z.number().int()),
+  modifier: z.number().int(),
+  total: z.number().int(),
+  isSecretDmRoll: z.boolean(),
+  createdAt: IsoDateTimeSchema,
+});
+export type DiceRollDoc = z.infer<typeof DiceRollDocSchema>;
+
+/* ==========================================================================
+ * Paquetes JSON portátiles (Unión discriminada con schemaVersion)
+ * ========================================================================== */
+
+export const DmFullBackupBundleSchema = z
+  .object({
+    schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+    bundleType: z.literal('dm_full_backup'),
+    exportedAt: IsoDateTimeSchema,
+    appName: z.literal('arcana-vault'),
+    campaign: CampaignDocSchema,
+    sessions: z.array(SessionDocSchema),
+    lore: z.array(LoreDocSchema),
+    characters: z.array(CharacterDocSchema),
+    playerNotes: z.array(PlayerNoteDocSchema),
+    encounters: z.array(EncounterDocSchema),
+    diceLogs: z.array(DiceRollDocSchema),
+  })
+  .strict();
+export type DmFullBackupBundle = z.infer<typeof DmFullBackupBundleSchema>;
+
+export const PlayerSyncBundleSchema = z
+  .object({
+    schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+    bundleType: z.literal('player_sync'),
+    exportedAt: IsoDateTimeSchema,
+    appName: z.literal('arcana-vault'),
+    syncRevision: z.number().int().min(1),
+    campaign: PublicCampaignPayloadSchema,
+    sessions: z.array(PublicSessionPayloadSchema),
+    lore: z.array(PublicLorePayloadSchema),
+    characters: z.array(PublicCharacterPayloadSchema),
+  })
+  .strict();
+export type PlayerSyncBundle = z.infer<typeof PlayerSyncBundleSchema>;
+
+export const PlayerCharacterReturnBundleSchema = z
+  .object({
+    schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+    bundleType: z.literal('player_character_return'),
+    exportedAt: IsoDateTimeSchema,
+    appName: z.literal('arcana-vault'),
+    campaignId: NonEmptyIdSchema,
+    campaignTitle: z.string().min(1).max(160),
+    playerName: z.string().max(120).optional(),
+    character: PublicCharacterPayloadSchema,
+    sharedNotes: z.array(PlayerNoteDocSchema),
+  })
+  .strict();
+export type PlayerCharacterReturnBundle = z.infer<typeof PlayerCharacterReturnBundleSchema>;
+
+export const PortableJsonBundleSchema = z.discriminatedUnion('bundleType', [
+  DmFullBackupBundleSchema,
+  PlayerSyncBundleSchema,
+  PlayerCharacterReturnBundleSchema,
+]);
+export type PortableJsonBundle = z.infer<typeof PortableJsonBundleSchema>;
+
+/* ==========================================================================
+ * Utilidades de reglas D&D 5e / 2024 y etiquetas en español
+ * ========================================================================== */
+
+export function abilityModifier(score: number): number {
+  return Math.floor((score - 10) / 2);
+}
+
+export function formatModifier(mod: number): string {
+  return mod >= 0 ? `+${mod}` : `${mod}`;
+}
+
+export function slugify(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'entrada';
+}
+
+export const LORE_CATEGORY_LABELS: Readonly<Record<LoreCategory, string>> = {
+  npc: 'PNJ',
+  faction: 'Facción',
+  location: 'Lugar',
+  deity: 'Deidad',
+  item: 'Objeto',
+  lore: 'Lore',
+};
+
+export const QUEST_STATUS_LABELS: Readonly<Record<QuestStatus, string>> = {
+  active: 'Activa',
+  completed: 'Completada',
+  failed: 'Fallida',
+};
+
+export const EDITION_LABELS: Readonly<Record<SystemEdition, string>> = {
+  '5e-2024': 'D&D 5e (2024)',
+  '5e-2014': 'D&D 5e (2014)',
+};
+
+export const ABILITY_LABELS: Readonly<Record<AbilityKey, string>> = {
+  str: 'FUE',
+  dex: 'DES',
+  con: 'CON',
+  int: 'INT',
+  wis: 'SAB',
+  cha: 'CAR',
+};
+
+export const BUNDLE_TYPE_LABELS: Readonly<
+  Record<PortableJsonBundle['bundleType'], string>
+> = {
+  dm_full_backup: 'Respaldo Completo (Solo DM)',
+  player_sync: 'Paquete Público para Jugadores',
+  player_character_return: 'Retorno de Personaje y Notas del Jugador',
+};

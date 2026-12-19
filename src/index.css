@@ -1,0 +1,212 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+
+  --canvas-light: #f6f1e7;
+  --canvas-dark: #0f1117;
+  --surface-light: #fffdf8;
+  --surface-dark: #161923;
+  --elevated-light: #efe7d8;
+  --elevated-dark: #1f2433;
+  --border-light: #d7ccb8;
+  --border-dark: #2e354a;
+  --text-primary-light: #1e1a16;
+  --text-primary-dark: #f0ece3;
+  --text-muted-light: #5f5549;
+  --text-muted-dark: #a6aec4;
+  --accent-gold-light: #946200;
+  --accent-gold-dark: #e6b85c;
+  --accent-crimson-light: #a62639;
+  --accent-crimson-dark: #e8687a;
+  --accent-arcane-light: #4f46a5;
+  --accent-arcane-dark: #9ba5ff;
+  --accent-emerald-light: #146c43;
+  --accent-emerald-dark: #52d194;
+
+  --color-canvas: var(--canvas-light);
+  --color-surface: var(--surface-light);
+  --color-elevated: var(--elevated-light);
+  --color-border: var(--border-light);
+  --color-text-primary: var(--text-primary-light);
+  --color-text-muted: var(--text-muted-light);
+  --color-accent-gold: var(--accent-gold-light);
+  --color-accent-crimson: var(--accent-crimson-light);
+  --color-accent-arcane: var(--accent-arcane-light);
+  --color-accent-emerald: var(--accent-emerald-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-canvas: var(--canvas-dark);
+    --color-surface: var(--surface-dark);
+    --color-elevated: var(--elevated-dark);
+    --color-border: var(--border-dark);
+    --color-text-primary: var(--text-primary-dark);
+    --color-text-muted: var(--text-muted-dark);
+    --color-accent-gold: var(--accent-gold-dark);
+    --color-accent-crimson: var(--accent-crimson-dark);
+    --color-accent-arcane: var(--accent-arcane-dark);
+    --color-accent-emerald: var(--accent-emerald-dark);
+  }
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --color-canvas: light-dark(var(--canvas-light), var(--canvas-dark));
+    --color-surface: light-dark(var(--surface-light), var(--surface-dark));
+    --color-elevated: light-dark(var(--elevated-light), var(--elevated-dark));
+    --color-border: light-dark(var(--border-light), var(--border-dark));
+    --color-text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --color-text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --color-accent-gold: light-dark(var(--accent-gold-light), var(--accent-gold-dark));
+    --color-accent-crimson: light-dark(var(--accent-crimson-light), var(--accent-crimson-dark));
+    --color-accent-arcane: light-dark(var(--accent-arcane-light), var(--accent-arcane-dark));
+    --color-accent-emerald: light-dark(var(--accent-emerald-light), var(--accent-emerald-dark));
+  }
+}
+
+html {
+  accent-color: var(--color-accent-gold);
+  scrollbar-color: var(--color-border) var(--color-canvas);
+  background-color: var(--color-canvas);
+  color: var(--color-text-primary);
+}
+
+body {
+  min-block-size: 100dvb;
+  background-color: var(--color-canvas);
+  color: var(--color-text-primary);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+
+/* Native modal dialog rules per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.55);
+  max-inline-size: min(46rem, calc(100dvw - 2rem));
+  inline-size: 100%;
+  max-block-size: calc(100dvb - 2.5rem);
+  padding: 0;
+  margin: auto;
+}
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog::backdrop {
+  background-color: rgb(6 8 14 / 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Focus indicators */
+:where(a:any-link, button, input, select, textarea, summary, [tabindex='0']):focus-visible {
+  outline: 2px solid var(--color-accent-gold);
+  outline-offset: 2px;
+}
+
+/* Form usability on mobile/tablet */
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+/* Canonical visually-hidden utility (keeps focusable skip links visible) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background-color: var(--color-accent-gold);
+  color: #11131a;
+  font-weight: 600;
+}
+
+/* Subtle fantasy texture surface for hero headers */
+.arcane-header-bg {
+  background-image:
+    radial-gradient(circle at 12% 20%, color-mix(in srgb, var(--color-accent-gold) 14%, transparent), transparent 45%),
+    radial-gradient(circle at 88% 8%, color-mix(in srgb, var(--color-accent-arcane) 16%, transparent), transparent 45%);
+}
+
+/* Responsive scroll containers */
+.scroll-panel {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+/* Copy confirmation bubble */
+.copy-tip {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.copy-trigger[data-copied] + .copy-tip,
+.copy-trigger[data-failed] + .copy-tip {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--color-border);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--color-canvas);
+  }
+}

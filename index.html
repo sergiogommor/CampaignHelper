@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var stored = localStorage.getItem('arcana-color-scheme');
+        document.querySelector('meta[name="color-scheme"]').content =
+          stored === 'light' || stored === 'dark' || stored === 'light dark'
+            ? stored
+            : 'dark';
+      } catch (_err) {
+        document.querySelector('meta[name="color-scheme"]').content = 'dark';
+      }
+    </script>
+    <meta
+      name="description"
+      content="Grimorio Local — Gestor local-first de campañas de Dungeons & Dragons (5e / 2024) en el navegador con IndexedDB y JSON portátil."
+    />
+    <title>Grimorio Local — Campañas D&amp;D 5e / 2024</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
