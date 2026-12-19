@@ -4,10 +4,12 @@ import {
   type AbilityScores,
   type CampaignDoc,
   type CampaignRole,
+  type CharacterArmor,
   type CharacterDoc,
   type CharacterFeature,
   type CharacterKind,
   type CharacterSize,
+  type CharacterWeapon,
   type ClassSource,
   type Condition,
   type CreatureType,
@@ -455,6 +457,7 @@ export interface CreateCharacterInput {
   campaignId: string;
   kind?: CharacterKind;
   name: string;
+  title?: string;
   playerName?: string;
   species: string;
   className: string;
@@ -478,6 +481,8 @@ export interface CreateCharacterInput {
   skillProficiencies: Partial<Record<SkillKey, ProficiencyLevel>>;
   spellSlots: SpellSlot[];
   features: CharacterFeature[];
+  weapons?: CharacterWeapon[];
+  armors?: CharacterArmor[];
   inventory: InventoryItem[];
   currency: Currency;
   conditions?: Condition[];
@@ -499,6 +504,7 @@ export async function createCharacter(
     campaignId: input.campaignId || VAULT_CAMPAIGN_ID,
     kind: input.kind ?? 'pc',
     name: input.name.trim(),
+    title: input.title?.trim() || undefined,
     playerName: input.playerName?.trim() || undefined,
     species: input.species.trim(),
     className: input.className.trim(),
@@ -528,6 +534,8 @@ export async function createCharacter(
     skillProficiencies: structuredClone(input.skillProficiencies),
     spellSlots: structuredClone(input.spellSlots),
     features: structuredClone(input.features),
+    weapons: input.weapons ? structuredClone(input.weapons) : [],
+    armors: input.armors ? structuredClone(input.armors) : [],
     inventory: structuredClone(input.inventory),
     currency: structuredClone(input.currency),
     conditions: [...(input.conditions ?? [])],
@@ -730,6 +738,76 @@ export async function rollCharacterCheck(
     modifier: params.modifier,
     total: chosen + params.modifier,
     isSecretDmRoll: params.isSecretDmRoll ?? false,
+    createdAt: nowIso(),
+  };
+  await targetDb.diceLogs.put(rollDoc);
+  return rollDoc;
+}
+
+export async function rollWeaponDamage(
+  targetDb: ArcanaVaultDB,
+  params: {
+    campaignId: string;
+    characterName: string;
+    weaponName: string;
+    damageDice: string;
+    damageModifier: number;
+    damageType: string;
+    extraDieSides?: number;
+    extraDamageLabel?: string;
+  },
+): Promise<DiceRollDoc> {
+  const match = params.damageDice.trim().toLowerCase().match(/^(\d+)(?:d(\d+))?$/);
+  const rolls: number[] = [];
+  let diceTotal = 0;
+
+  if (match) {
+    const first = Number(match[1]);
+    const sidesText = match[2];
+    if (sidesText) {
+      const count = Math.max(1, Math.min(20, first));
+      const sides = Math.max(2, Math.min(100, Number(sidesText)));
+      for (let i = 0; i < count; i += 1) {
+        const val = Math.floor(Math.random() * sides) + 1;
+        rolls.push(val);
+        diceTotal += val;
+      }
+    } else {
+      rolls.push(first);
+      diceTotal = first;
+    }
+  } else {
+    const val = Math.floor(Math.random() * 4) + 1;
+    rolls.push(val);
+    diceTotal = val;
+  }
+
+  let expr = params.damageDice.trim();
+  if (params.extraDieSides && params.extraDieSides >= 2) {
+    const extraVal = Math.floor(Math.random() * params.extraDieSides) + 1;
+    rolls.push(extraVal);
+    diceTotal += extraVal;
+    expr = `${expr}+1d${params.extraDieSides}`;
+  }
+
+  if (params.damageModifier !== 0) {
+    expr =
+      params.damageModifier > 0
+        ? `${expr}+${params.damageModifier}`
+        : `${expr}${params.damageModifier}`;
+  }
+
+  const labelExtra = params.extraDamageLabel ? ` + ${params.extraDamageLabel}` : '';
+  const rollDoc: DiceRollDoc = {
+    id: createId('roll'),
+    campaignId: params.campaignId,
+    label: `${params.characterName} · Daño ${params.weaponName} (${params.damageType}${labelExtra})`,
+    expression: expr,
+    mode: 'normal',
+    rolls,
+    modifier: params.damageModifier,
+    total: Math.max(0, diceTotal + params.damageModifier),
+    isSecretDmRoll: false,
     createdAt: nowIso(),
   };
   await targetDb.diceLogs.put(rollDoc);

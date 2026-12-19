@@ -60,6 +60,7 @@ export function CharactersHubView({
       if (!q) return true;
       return (
         char.name.toLowerCase().includes(q) ||
+        (char.title?.toLowerCase().includes(q) ?? false) ||
         char.className.toLowerCase().includes(q) ||
         char.species.toLowerCase().includes(q) ||
         (char.playerName?.toLowerCase().includes(q) ?? false)
@@ -177,6 +178,9 @@ export function CharactersHubView({
                       </span>
                       <h2 className="mt-1.5 font-display text-xl font-semibold text-text-primary">
                         {char.name}
+                        {char.title ? (
+                          <span className="block text-sm font-normal text-gold">{char.title}</span>
+                        ) : null}
                       </h2>
                       <p className="text-xs text-text-muted">
                         {char.species} · {char.className} Nv. {char.level}

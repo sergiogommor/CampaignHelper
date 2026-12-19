@@ -12,10 +12,20 @@ import {
   performCharacterRest,
 } from '../../db/database.ts';
 import {
+  ARMORS_COMPENDIUM,
   BACKGROUNDS_2024_COMPENDIUM,
   CLASSES_COMPENDIUM,
   SPECIES_COMPENDIUM,
+  WEAPONS_COMPENDIUM,
+  buildDefaultSpellSlots,
   calculateInitialMaxHp,
+  computeRecommendedArmorClass,
+  createCharacterArmorFromTemplate,
+  createCharacterWeaponFromTemplate,
+  findClassForCharacter,
+  findSpeciesForCharacter,
+  getEligibleArmorsForCharacter,
+  getEligibleWeaponsForCharacter,
   getHemocraftDie,
 } from '../../data/compendium2024.ts';
 import {
@@ -45,8 +55,8 @@ describe('Creación y gestión multi-campaña de personajes (CampaignHelper)', (
     await dbB.delete();
   });
 
-  it('crea un Warforged (2024) Blood Hunter con +1 CA, tipo constructo y activa Crimson Rite descontando PG', async () => {
-    const warforged = SPECIES_COMPENDIUM.find((s) => s.id === 'warforged-2024');
+  it('crea un Warforged Blood Hunter con +1 CA, solo tamaño Mediano y activa Crimson Rite descontando PG', async () => {
+    const warforged = SPECIES_COMPENDIUM.find((s) => s.id === 'warforged');
     const bloodHunter = CLASSES_COMPENDIUM.find((c) => c.id === 'blood-hunter');
     const farmer = BACKGROUNDS_2024_COMPENDIUM.find((b) => b.id === 'farmer');
 
@@ -54,6 +64,12 @@ describe('Creación y gestión multi-campaña de personajes (CampaignHelper)', (
     expect(bloodHunter).toBeDefined();
     expect(farmer).toBeDefined();
     if (!warforged || !bloodHunter || !farmer) return;
+
+    expect(warforged.allowedSizes).toEqual(['Medium']);
+    expect(SPECIES_COMPENDIUM.filter((s) => s.name.toLowerCase().includes('warforged')).every(
+      (s) => !s.allowedSizes.includes('Small'),
+    )).toBe(true);
+    expect(SPECIES_COMPENDIUM.length).toBeGreaterThanOrEqual(35);
 
     const maxHp = calculateInitialMaxHp({
       hitDie: bloodHunter.hitDie,
@@ -166,17 +182,25 @@ describe('Creación y gestión multi-campaña de personajes (CampaignHelper)', (
     expect(camp2Char?.hitPoints.current).toBe(18);
   });
 
-  it('exporta e importa fichas standalone_character conservando metadatos 2024 sin sobrescribir copias', async () => {
+  it('exporta e importa fichas standalone_character conservando título, armas, armaduras y metadatos 2024', async () => {
+    const longsword = WEAPONS_COMPENDIUM.find((w) => w.id === 'longsword');
+    const chainShirt = ARMORS_COMPENDIUM.find((a) => a.id === 'chain-shirt');
+    expect(longsword).toBeDefined();
+    expect(chainShirt).toBeDefined();
+    if (!longsword || !chainShirt) return;
+
+    const abilities = { str: 10, dex: 16, con: 14, int: 10, wis: 15, cha: 8 };
     const hero = await createCharacter(dbA, {
       campaignId: VAULT_CAMPAIGN_ID,
       name: 'Nox',
-      species: 'Warforged (Forjado · 2024)',
+      title: 'Príncipe de Cyre',
+      species: 'Warforged (Forjado)',
       className: 'Blood Hunter',
       background: 'Criminal',
       alignment: 'Caótico Neutral (CN)',
       originFeat: 'Alerta',
       creatureType: 'construct',
-      size: 'Small',
+      size: 'Medium',
       languages: ['Común', 'Infracomún'],
       toolProficiencies: ['Herramientas de ladrón'],
       classSource: 'partnered_blood_hunter',
@@ -186,11 +210,13 @@ describe('Creación y gestión multi-campaña de personajes (CampaignHelper)', (
       speed: 30,
       maxHp: 38,
       hitDice: '4d10',
-      abilities: { str: 10, dex: 16, con: 14, int: 10, wis: 15, cha: 8 },
+      abilities,
       savingThrowProficiencies: ['dex', 'int'],
       skillProficiencies: { stealth: 'expertise', perception: 'proficient' },
       spellSlots: [],
       features: [],
+      weapons: [createCharacterWeaponFromTemplate('wpn_1', longsword, abilities, true)],
+      armors: [createCharacterArmorFromTemplate('arm_1', chainShirt, true, true)],
       inventory: [],
       currency: { cp: 0, sp: 0, ep: 0, gp: 85, pp: 0 },
     });
@@ -206,12 +232,189 @@ describe('Creación y gestión multi-campaña de personajes (CampaignHelper)', (
     expect(result.bundleType).toBe('standalone_character');
     const imported = await dbB.characters.get(result.preservedLocalCharacterIds[0]);
     expect(imported?.name).toBe('Nox');
+    expect(imported?.title).toBe('Príncipe de Cyre');
     expect(imported?.originFeat).toBe('Alerta');
     expect(imported?.creatureType).toBe('construct');
-    expect(imported?.size).toBe('Small');
+    expect(imported?.size).toBe('Medium');
     expect(imported?.classSource).toBe('partnered_blood_hunter');
     expect(imported?.languages).toEqual(['Común', 'Infracomún']);
+    expect(imported?.weapons).toHaveLength(1);
+    expect(imported?.weapons?.[0].name).toBe('Espada larga');
+    expect(imported?.armors).toHaveLength(1);
+    expect(imported?.armors?.[0].name).toBe('Camisa de malla');
     expect(imported?.campaignId).toBe('camp_destino_test');
     expect(imported?.isLocalPlayerCharacter).toBe(true);
+  });
+
+  it('filtra armas y armaduras por raza, clase, FUE/DES y capacidad de carga, y calcula CA automática', () => {
+    const wizardWeapons = getEligibleWeaponsForCharacter({
+      className: 'Mago',
+      speciesText: 'Humano',
+      size: 'Medium',
+      abilities: { str: 8, dex: 12, con: 13, int: 15, wis: 14, cha: 10 },
+      currentWeightLb: 0,
+      maxCarryLb: 120,
+    });
+    expect(wizardWeapons.every((w) => w.weapon.category.startsWith('simple_'))).toBe(true);
+    expect(wizardWeapons.some((w) => w.weapon.id === 'greatsword')).toBe(false);
+
+    const wizardArmors = getEligibleArmorsForCharacter({
+      className: 'Mago',
+      speciesText: 'Humano',
+      size: 'Medium',
+      abilities: { str: 8, dex: 12, con: 13, int: 15, wis: 14, cha: 10 },
+      currentWeightLb: 0,
+      maxCarryLb: 120,
+    });
+    expect(wizardArmors).toHaveLength(0);
+    expect(WEAPONS_COMPENDIUM.length).toBeGreaterThanOrEqual(40);
+    expect(ARMORS_COMPENDIUM.length).toBeGreaterThanOrEqual(13);
+
+    const weakFighterWeapons = getEligibleWeaponsForCharacter({
+      className: 'Guerrero',
+      speciesText: 'Humano',
+      size: 'Medium',
+      abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 10 },
+      currentWeightLb: 0,
+      maxCarryLb: 150,
+    });
+    expect(weakFighterWeapons.some((w) => w.weapon.id === 'greatsword')).toBe(false);
+
+    const weakFighterArmors = getEligibleArmorsForCharacter({
+      className: 'Guerrero',
+      speciesText: 'Humano',
+      size: 'Medium',
+      abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 10 },
+      currentWeightLb: 0,
+      maxCarryLb: 150,
+    });
+    expect(weakFighterArmors.some((a) => a.armor.id === 'plate')).toBe(false);
+
+    const strongFighterArmors = getEligibleArmorsForCharacter({
+      className: 'Guerrero',
+      speciesText: 'Humano',
+      size: 'Medium',
+      abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+      currentWeightLb: 0,
+      maxCarryLb: 240,
+    });
+    expect(strongFighterArmors.some((a) => a.armor.id === 'plate')).toBe(true);
+
+    // Tortuga: no usa armaduras corporales pero sí Escudo; CA natural 17 / 19 con escudo
+    const tortleArmors = getEligibleArmorsForCharacter({
+      className: 'Guerrero',
+      speciesText: 'Tortuga (Tortle)',
+      size: 'Medium',
+      abilities: { str: 16, dex: 10, con: 14, int: 10, wis: 12, cha: 8 },
+      currentWeightLb: 0,
+      maxCarryLb: 240,
+    });
+    expect(tortleArmors.map((a) => a.armor.id)).toEqual(['shield']);
+
+    const shieldTpl = ARMORS_COMPENDIUM.find((a) => a.id === 'shield');
+    const chainShirtTpl = ARMORS_COMPENDIUM.find((a) => a.id === 'chain-shirt');
+    expect(shieldTpl).toBeDefined();
+    expect(chainShirtTpl).toBeDefined();
+    if (!shieldTpl || !chainShirtTpl) return;
+
+    expect(
+      computeRecommendedArmorClass({
+        abilities: { str: 10, dex: 10, con: 12, int: 10, wis: 12, cha: 10 },
+        className: 'Guerrero',
+        speciesText: 'Tortuga (Tortle)',
+        armors: [],
+      }),
+    ).toBe(17);
+    expect(
+      computeRecommendedArmorClass({
+        abilities: { str: 10, dex: 10, con: 12, int: 10, wis: 12, cha: 10 },
+        className: 'Guerrero',
+        speciesText: 'Tortuga (Tortle)',
+        armors: [createCharacterArmorFromTemplate('sh', shieldTpl, true, true)],
+      }),
+    ).toBe(19);
+
+    // Warforged con Camisa de malla (DES +2) y Escudo: 13 + 2 + 2 + 1 = 18
+    expect(
+      computeRecommendedArmorClass({
+        abilities: { str: 14, dex: 14, con: 14, int: 10, wis: 12, cha: 10 },
+        className: 'Guerrero',
+        speciesText: 'Warforged (Forjado)',
+        armors: [
+          createCharacterArmorFromTemplate('cs', chainShirtTpl, true, true),
+          createCharacterArmorFromTemplate('sh', shieldTpl, true, true),
+        ],
+      }),
+    ).toBe(18);
+  });
+
+  it('incluye todas las 29 especies y 39 clases solicitadas de CampaignHelper con tipos, orígenes y reglas 2024', () => {
+    const requiredSpeciesIds = [
+      // Oficiales básicas (2024) — 10
+      'aasimar', 'dragonborn', 'elf', 'dwarf', 'gnome',
+      'goliath', 'human', 'halfling', 'orc', 'tiefling',
+      // Suplementos actualizados (2024) — 12
+      'warforged', 'changeling', 'kalashtar', 'shifter', 'khoravar',
+      'dhampir', 'hexblood', 'reborn', 'faerie', 'boggart',
+      'flamekin', 'rimekin',
+      // Otras clásicas y de terceros — 7
+      'tabaxi', 'hill-dwarf', 'kobold', 'leonin', 'half-orc',
+      'geppetin', 'near-human',
+    ];
+    for (const id of requiredSpeciesIds) {
+      expect(SPECIES_COMPENDIUM.some((s) => s.id === id), `Falta especie: ${id}`).toBe(true);
+    }
+
+    const kalashtar = SPECIES_COMPENDIUM.find((s) => s.id === 'kalashtar');
+    expect(kalashtar?.creatureType).toBe('aberration');
+    const warforged = SPECIES_COMPENDIUM.find((s) => s.id === 'warforged');
+    expect(warforged?.allowedSizes).toEqual(['Medium']);
+
+    const requiredClassIds = [
+      // Oficiales básicas (2024) — 12
+      'barbarian', 'bard', 'warlock', 'cleric', 'druid', 'ranger',
+      'fighter', 'sorcerer', 'wizard', 'monk', 'paladin', 'rogue',
+      // Expansión y pruebas (2024) — 2
+      'artificer', 'psion',
+      // Destacadas — 4
+      'blood-hunter', 'illrigger', 'pugilist', 'gunslinger',
+      // Otras de terceros — 21
+      'accursed', 'alchemist', 'bender', 'craftsman', 'dancer',
+      'elementalist', 'investigator', 'kindred', 'lingering-soul', 'magus',
+      'merchant', 'monster-hunter', 'odic', 'runekeeper', 'scholar',
+      'sculptor', 'shaman', 'talent', 'tamer', 'tarrochi', 'vanguard',
+    ];
+    expect(CLASSES_COMPENDIUM).toHaveLength(39);
+    for (const id of requiredClassIds) {
+      expect(CLASSES_COMPENDIUM.some((c) => c.id === id), `Falta clase: ${id}`).toBe(true);
+    }
+
+    const artificer = CLASSES_COMPENDIUM.find((c) => c.id === 'artificer');
+    expect(artificer?.source).toBe('expansion_2024');
+    expect(artificer ? buildDefaultSpellSlots(artificer.casterProgression, 1) : []).toEqual([
+      { level: 1, max: 2, used: 0 },
+    ]);
+    const psion = CLASSES_COMPENDIUM.find((c) => c.id === 'psion');
+    expect(psion?.source).toBe('expansion_2024');
+    expect(psion ? buildDefaultSpellSlots(psion.casterProgression, 3) : []).toEqual([
+      { level: 1, max: 4, used: 0 },
+      { level: 2, max: 2, used: 0 },
+    ]);
+
+    expect(findSpeciesForCharacter('Cambiaformas')?.id).toBe('changeling');
+    expect(findSpeciesForCharacter('Sangremaldita')?.id).toBe('hexblood');
+    expect(findClassForCharacter('Artífice')?.id).toBe('artificer');
+    expect(findClassForCharacter('Pistolero')?.id).toBe('gunslinger');
+    expect(findClassForCharacter('Cazador de sangre')?.id).toBe('blood-hunter');
+
+    // Pugilist Iron Chin: sin armadura usa CON (16 => +3) en lugar de DES (10 => +0) -> CA 13
+    expect(
+      computeRecommendedArmorClass({
+        abilities: { str: 16, dex: 10, con: 16, int: 8, wis: 10, cha: 12 },
+        className: 'Pugilist (Pugilista)',
+        speciesText: 'Humano',
+        armors: [],
+      }),
+    ).toBe(13);
   });
 });

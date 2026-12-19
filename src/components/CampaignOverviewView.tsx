@@ -11,7 +11,12 @@ import {
   Target,
 } from 'lucide-react';
 import type { CampaignDoc, QuestStatus, Visibility } from '../domain/schemas.ts';
-import { EDITION_LABELS, QUEST_STATUS_LABELS } from '../domain/schemas.ts';
+import {
+  CURRENCY_METADATA,
+  EDITION_LABELS,
+  QUEST_STATUS_LABELS,
+  calculateTotalGoldEquivalent,
+} from '../domain/schemas.ts';
 import {
   addQuest,
   addTimelineEvent,
@@ -466,12 +471,33 @@ export function CampaignOverviewView({
             <Backpack className="h-5 w-5 text-gold" aria-hidden="true" />
             Bolsa Común e Inventario del Grupo
           </h2>
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-subtle bg-elevated px-3 py-1.5 text-xs font-mono">
-            <Coins className="h-4 w-4 text-gold" aria-hidden="true" />
-            <span>{campaign.partyCurrency.pp} ppt</span>
-            <span className="font-semibold text-gold">{campaign.partyCurrency.gp} po</span>
-            <span>{campaign.partyCurrency.sp} pp</span>
-            <span>{campaign.partyCurrency.cp} pc</span>
+          <div className="space-y-1 text-right">
+            <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs">
+              <Coins className="h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
+              {CURRENCY_METADATA.filter((m) => m.key !== 'ep' || campaign.partyCurrency.ep > 0).map(
+                (meta) => (
+                  <span
+                    key={meta.key}
+                    title={meta.description}
+                    className={`inline-flex items-baseline gap-1 rounded bg-surface px-2 py-0.5 ${
+                      meta.key === 'gp' ? 'font-semibold text-gold' : 'text-text-primary'
+                    }`}
+                  >
+                    <span className="font-mono font-bold">{campaign.partyCurrency[meta.key]}</span>
+                    <abbr title={meta.description} className="cursor-help no-underline font-medium">
+                      {meta.code}
+                    </abbr>
+                    <span className="text-[10px] text-text-muted">({meta.shortName})</span>
+                  </span>
+                ),
+              )}
+              <span className="text-[11px] text-text-muted">
+                ≈ {calculateTotalGoldEquivalent(campaign.partyCurrency)} PO
+              </span>
+            </div>
+            <p className="text-[11px] text-text-muted">
+              PPT: Platino (10 PO) · PO: Oro (base) · PE: Electro (0,5 PO) · PP: Plata (0,1 PO) · PC: Cobre (0,01 PO)
+            </p>
           </div>
         </div>
 

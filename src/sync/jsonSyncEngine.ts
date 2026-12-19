@@ -167,6 +167,7 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
     campaignId: character.campaignId,
     kind: character.kind,
     name: character.name,
+    ...(character.title !== undefined ? { title: character.title } : {}),
     ...(character.playerName !== undefined ? { playerName: character.playerName } : {}),
     species: character.species,
     className: character.className,
@@ -198,6 +199,8 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
     skillProficiencies: structuredClone(character.skillProficiencies),
     spellSlots: structuredClone(character.spellSlots),
     features: structuredClone(character.features),
+    ...(character.weapons !== undefined ? { weapons: structuredClone(character.weapons) } : {}),
+    ...(character.armors !== undefined ? { armors: structuredClone(character.armors) } : {}),
     inventory: character.inventory
       .filter((item) => item.visibility === 'public')
       .map((item) => ({
@@ -454,10 +457,13 @@ export async function previewBundleImport(
 
   if (bundle.bundleType === 'standalone_character') {
     const existingChar = await targetDb.characters.get(bundle.character.id);
+    const displayName = bundle.character.title
+      ? `${bundle.character.name}, ${bundle.character.title}`
+      : bundle.character.name;
     return {
       bundleType: bundle.bundleType,
       campaignId: existingChar?.campaignId ?? VAULT_CAMPAIGN_ID,
-      campaignTitle: `${bundle.character.name} (${bundle.character.className} Nv. ${bundle.character.level})`,
+      campaignTitle: `${displayName} (${bundle.character.className} Nv. ${bundle.character.level})`,
       isNewCampaign: false,
       existingRole: 'player',
       preservedPlayerNotesCount: 0,

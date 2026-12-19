@@ -33,14 +33,35 @@ export type CharacterKind = z.infer<typeof CharacterKindSchema>;
 
 export const ClassSourceSchema = z.enum([
   'phb2024',
+  'expansion_2024',
   'partnered_blood_hunter',
+  'featured_third_party',
   'third_party',
   'custom',
 ]);
 export type ClassSource = z.infer<typeof ClassSourceSchema>;
 
-export const CreatureTypeSchema = z.enum(['humanoid', 'construct']);
+export const CreatureTypeSchema = z.enum([
+  'humanoid',
+  'construct',
+  'fey',
+  'aberration',
+  'ooze',
+  'monstrosity',
+  'undead',
+]);
 export type CreatureType = z.infer<typeof CreatureTypeSchema>;
+
+export const WeaponCategorySchema = z.enum([
+  'simple_melee',
+  'simple_ranged',
+  'martial_melee',
+  'martial_ranged',
+]);
+export type WeaponCategory = z.infer<typeof WeaponCategorySchema>;
+
+export const ArmorCategorySchema = z.enum(['light', 'medium', 'heavy', 'shield']);
+export type ArmorCategory = z.infer<typeof ArmorCategorySchema>;
 
 export const CharacterSizeSchema = z.enum(['Small', 'Medium']);
 export type CharacterSize = z.infer<typeof CharacterSizeSchema>;
@@ -104,6 +125,81 @@ export const CurrencySchema = z.object({
   pp: z.number().int().min(0).default(0),
 });
 export type Currency = z.infer<typeof CurrencySchema>;
+export type CurrencyKey = keyof Currency;
+
+export interface CurrencyMetadataItem {
+  key: CurrencyKey;
+  code: string;
+  name: string;
+  shortName: string;
+  rateLabel: string;
+  description: string;
+  goldFactor: number;
+}
+
+export const CURRENCY_METADATA: ReadonlyArray<CurrencyMetadataItem> = [
+  {
+    key: 'pp',
+    code: 'PPT',
+    name: 'Piezas de platino',
+    shortName: 'Platino',
+    rateLabel: '1 PPT = 10 PO',
+    description: 'Moneda de platino de gran valor: 1 PPT equivale a 10 piezas de oro (1.000 PC).',
+    goldFactor: 10,
+  },
+  {
+    key: 'gp',
+    code: 'PO',
+    name: 'Piezas de oro',
+    shortName: 'Oro',
+    rateLabel: '1 PO (base)',
+    description: 'Moneda estándar de referencia: 1 PO equivale a 2 PE, 10 PP o 100 PC.',
+    goldFactor: 1,
+  },
+  {
+    key: 'ep',
+    code: 'PE',
+    name: 'Piezas de electro',
+    shortName: 'Electro',
+    rateLabel: '2 PE = 1 PO',
+    description: 'Aleación antigua de oro y plata: 1 PE equivale a 0,5 piezas de oro (5 PP).',
+    goldFactor: 0.5,
+  },
+  {
+    key: 'sp',
+    code: 'PP',
+    name: 'Piezas de plata',
+    shortName: 'Plata',
+    rateLabel: '10 PP = 1 PO',
+    description: 'Moneda cotidiana común: 10 PP equivalen a 1 pieza de oro (1 PP = 10 PC).',
+    goldFactor: 0.1,
+  },
+  {
+    key: 'cp',
+    code: 'PC',
+    name: 'Piezas de cobre',
+    shortName: 'Cobre',
+    rateLabel: '100 PC = 1 PO',
+    description: 'Moneda fraccionaria básica: 100 PC equivalen a 1 pieza de oro.',
+    goldFactor: 0.01,
+  },
+];
+
+export function calculateTotalGoldEquivalent(currency: Currency): number {
+  const total =
+    currency.pp * 10 +
+    currency.gp +
+    currency.ep * 0.5 +
+    currency.sp * 0.1 +
+    currency.cp * 0.01;
+  return Math.round(total * 100) / 100;
+}
+
+export function calculateCoinsWeightLb(currency: Currency): number {
+  const totalCoins =
+    currency.pp + currency.gp + currency.ep + currency.sp + currency.cp;
+  return Math.round((totalCoins / 50) * 100) / 100;
+}
 
 export const InventoryItemSchema = z.object({
   id: NonEmptyIdSchema,
@@ -308,11 +404,43 @@ export const CharacterFeatureSchema = z.object({
 });
 export type CharacterFeature = z.infer<typeof CharacterFeatureSchema>;
 
+export const CharacterWeaponSchema = z.object({
+  id: NonEmptyIdSchema,
+  compendiumId: z.string().max(80).optional(),
+  name: z.string().min(1).max(140),
+  category: WeaponCategorySchema,
+  damageDice: z.string().min(1).max(40),
+  damageType: z.string().min(1).max(60),
+  properties: z.array(z.string().max(120)),
+  mastery: z.string().max(60).optional(),
+  weightLb: z.number().min(0),
+  abilityUsed: z.enum(['str', 'dex']),
+  isProficient: z.boolean(),
+  attackBonusExtra: z.number().int().min(-10).max(20).default(0),
+});
+export type CharacterWeapon = z.infer<typeof CharacterWeaponSchema>;
+
+export const CharacterArmorSchema = z.object({
+  id: NonEmptyIdSchema,
+  compendiumId: z.string().max(80).optional(),
+  name: z.string().min(1).max(140),
+  category: ArmorCategorySchema,
+  baseAc: z.number().int().min(0).max(30),
+  dexCap: z.number().int().min(0).max(10).nullable(),
+  strRequirement: z.number().int().min(0).max(30).optional(),
+  stealthDisadvantage: z.boolean(),
+  weightLb: z.number().min(0),
+  equipped: z.boolean(),
+  isProficient: z.boolean(),
+});
+export type CharacterArmor = z.infer<typeof CharacterArmorSchema>;
+
 export const CharacterDocSchema = z.object({
   id: NonEmptyIdSchema,
   campaignId: NonEmptyIdSchema,
   kind: CharacterKindSchema,
   name: z.string().min(1).max(140),
+  title: z.string().max(140).optional(),
   playerName: z.string().max(120).optional(),
   species: z.string().max(100),
   className: z.string().max(100),
@@ -343,6 +471,8 @@ export const CharacterDocSchema = z.object({
   skillProficiencies: z.record(SkillKeySchema, ProficiencyLevelSchema),
   spellSlots: z.array(SpellSlotSchema),
   features: z.array(CharacterFeatureSchema),
+  weapons: z.array(CharacterWeaponSchema).optional(),
+  armors: z.array(CharacterArmorSchema).optional(),
   inventory: z.array(InventoryItemSchema),
   currency: CurrencySchema,
   conditions: z.array(ConditionSchema),
@@ -359,6 +489,7 @@ export const PublicCharacterPayloadSchema = z
     campaignId: NonEmptyIdSchema,
     kind: CharacterKindSchema,
     name: z.string().min(1).max(140),
+    title: z.string().max(140).optional(),
     playerName: z.string().max(120).optional(),
     species: z.string().max(100),
     className: z.string().max(100),
@@ -391,6 +522,8 @@ export const PublicCharacterPayloadSchema = z
     skillProficiencies: z.record(SkillKeySchema, ProficiencyLevelSchema),
     spellSlots: z.array(SpellSlotSchema.strict()),
     features: z.array(CharacterFeatureSchema.strict()),
+    weapons: z.array(CharacterWeaponSchema.strict()).optional(),
+    armors: z.array(CharacterArmorSchema.strict()).optional(),
     inventory: z.array(PublicInventoryItemSchema),
     currency: CurrencySchema.strict(),
     conditions: z.array(ConditionSchema),
@@ -644,8 +777,10 @@ export const CONDITION_LABELS: Readonly<Record<Condition, string>> = {
 };
 
 export const CLASS_SOURCE_LABELS: Readonly<Record<ClassSource, string>> = {
-  phb2024: 'PHB 2024',
-  partnered_blood_hunter: 'Blood Hunter (Critical Role)',
+  phb2024: 'Oficial 2024',
+  expansion_2024: 'Expansión / UA 2024',
+  partnered_blood_hunter: 'Blood Hunter (Destacada)',
+  featured_third_party: 'Destacada 3rd Party',
   third_party: '3rd Party',
   custom: 'Personalizada',
 };
@@ -653,6 +788,25 @@ export const CLASS_SOURCE_LABELS: Readonly<Record<ClassSource, string>> = {
 export const CREATURE_TYPE_LABELS: Readonly<Record<CreatureType, string>> = {
   humanoid: 'Humanoide',
   construct: 'Constructo',
+  fey: 'Feérico',
+  aberration: 'Aberración',
+  ooze: 'Cieno',
+  monstrosity: 'Monstruosidad',
+  undead: 'Muerto viviente',
+};
+
+export const WEAPON_CATEGORY_LABELS: Readonly<Record<WeaponCategory, string>> = {
+  simple_melee: 'Cuerpo a cuerpo sencilla',
+  simple_ranged: 'A distancia sencilla',
+  martial_melee: 'Cuerpo a cuerpo marcial',
+  martial_ranged: 'A distancia marcial',
+};
+
+export const ARMOR_CATEGORY_LABELS: Readonly<Record<ArmorCategory, string>> = {
+  light: 'Ligera',
+  medium: 'Media',
+  heavy: 'Pesada',
+  shield: 'Escudo',
 };
 
 export const SIZE_LABELS: Readonly<Record<CharacterSize, string>> = {

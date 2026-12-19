@@ -103,7 +103,7 @@ export function GlobalSearchModal({
         id: c.id,
         section: 'party',
         kindLabel: `Personaje · Nv. ${c.level}`,
-        title: c.name,
+        title: c.title ? `${c.name} — ${c.title}` : c.name,
         snippet: `${c.species} ${c.className}${c.playerName ? ` (${c.playerName})` : ''}`,
         isSecret: c.visibility === 'dm_only',
         icon: UserRound,

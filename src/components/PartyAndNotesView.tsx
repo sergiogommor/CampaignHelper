@@ -125,6 +125,9 @@ export function PartyAndNotesView({
                     <div>
                       <h2 className="font-display text-xl font-semibold text-text-primary">
                         {char.name}
+                        {char.title ? (
+                          <span className="block text-sm font-normal text-gold">{char.title}</span>
+                        ) : null}
                       </h2>
                       <p className="text-xs text-text-muted">
                         {char.species} · {char.className} Nv. {char.level}
