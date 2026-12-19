@@ -24,6 +24,7 @@ import {
   type Condition,
   type DiceRollDoc,
   type InventoryItem,
+  type PcTokenIcon,
   type ProficiencyLevel,
   type SkillKey,
   type WeaponCategory,
@@ -33,6 +34,7 @@ import {
   CONDITION_LABELS,
   CREATURE_TYPE_LABELS,
   CURRENCY_METADATA,
+  PC_TOKEN_ICON_LABELS,
   SIZE_LABELS,
   SKILL_DEFINITIONS,
   WEAPON_CATEGORY_LABELS,
@@ -79,6 +81,12 @@ import {
   exportStandaloneCharacter,
 } from '../sync/jsonSyncEngine.ts';
 import { ModalDialog } from './ModalDialog.tsx';
+import {
+  ColorSwatchPicker,
+  PcTokenIconGlyph,
+  getContrastTextColor,
+  getDefaultCombatantColor,
+} from './combatVisuals.tsx';
 
 interface CharacterSheetModalProps {
   character: CharacterDoc | null;
@@ -92,6 +100,7 @@ interface CharacterSheetModalProps {
 
 const ABILITY_ORDER: AbilityKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const CONDITION_KEYS = Object.keys(CONDITION_LABELS) as Condition[];
+const PC_ICON_KEYS = Object.keys(PC_TOKEN_ICON_LABELS) as PcTokenIcon[];
 const WEAPON_CATEGORY_ORDER: WeaponCategory[] = [
   'simple_melee',
   'simple_ranged',
@@ -550,6 +559,87 @@ export function CharacterSheetModal({
             />
           </div>
         </div>
+
+        {/* Apariencia de ficha táctica (Color e Icono para PJ) */}
+        <details className="rounded-xl border border-subtle bg-elevated/50 px-3 py-2 text-xs">
+          <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium text-text-primary">
+            <span className="inline-flex items-center gap-2">
+              {(() => {
+                const bg =
+                  character.tokenColor ??
+                  getDefaultCombatantColor(character.kind === 'pc' ? 'pc' : 'ally');
+                const fg = getContrastTextColor(bg);
+                const hasIcon =
+                  character.kind === 'pc' &&
+                  character.tokenIcon &&
+                  character.tokenIcon !== 'initials';
+                return (
+                  <span
+                    style={{ backgroundColor: bg, color: fg }}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/40 text-[10px] font-bold"
+                    aria-hidden="true"
+                  >
+                    {hasIcon && character.tokenIcon ? (
+                      <PcTokenIconGlyph icon={character.tokenIcon} className="h-3.5 w-3.5" />
+                    ) : (
+                      character.name.slice(0, 2).toUpperCase()
+                    )}
+                  </span>
+                );
+              })()}
+              <span>
+                Ficha táctica ({character.kind === 'pc' ? 'Color e Icono' : 'Color'})
+              </span>
+            </span>
+            <span className="text-[11px] text-text-muted">Personalizar</span>
+          </summary>
+          <div className="mt-3 space-y-3 border-t border-subtle pt-3">
+            <ColorSwatchPicker
+              id={`sheet-token-color-${character.id}`}
+              label="Color de la ficha en combate"
+              value={
+                character.tokenColor ??
+                getDefaultCombatantColor(character.kind === 'pc' ? 'pc' : 'ally')
+              }
+              onChange={(hex) => void updateCharacter(db, character.id, { tokenColor: hex })}
+            />
+            {character.kind === 'pc' ? (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-text-muted">
+                  Icono del personaje jugable en la cuadrícula
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {PC_ICON_KEYS.map((iconKey) => {
+                    const activeIcon = (character.tokenIcon ?? 'initials') === iconKey;
+                    return (
+                      <button
+                        key={iconKey}
+                        type="button"
+                        title={PC_TOKEN_ICON_LABELS[iconKey]}
+                        aria-label={`Icono ${PC_TOKEN_ICON_LABELS[iconKey]}`}
+                        aria-pressed={activeIcon}
+                        onClick={() =>
+                          void updateCharacter(db, character.id, { tokenIcon: iconKey })
+                        }
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border text-[10px] font-bold transition-colors ${
+                          activeIcon
+                            ? 'border-gold bg-gold/20 text-gold'
+                            : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
+                        }`}
+                      >
+                        {iconKey === 'initials' ? (
+                          'AB'
+                        ) : (
+                          <PcTokenIconGlyph icon={iconKey} className="h-4 w-4" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </details>
 
         {/* Barra de tiradas rápidas */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/40 bg-elevated/80 px-3 py-2.5">

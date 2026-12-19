@@ -455,6 +455,31 @@ export const CharacterDocSchema = z.object({
   classSource: ClassSourceSchema.optional(),
   spellcastingAbility: AbilityKeySchema.optional(),
   activeCrimsonRite: z.string().max(100).optional(),
+  tokenColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  tokenIcon: z
+    .enum([
+      'initials',
+      'sword',
+      'shield',
+      'wand',
+      'bow',
+      'crown',
+      'flame',
+      'skull',
+      'music',
+      'leaf',
+      'sun',
+      'moon',
+      'book',
+      'axe',
+      'eye',
+      'feather',
+      'paw',
+      'zap',
+      'ghost',
+      'compass',
+    ])
+    .optional(),
   level: z.number().int().min(1).max(20),
   proficiencyBonus: z.number().int().min(2).max(6),
   armorClass: z.number().int().min(1).max(40),
@@ -504,6 +529,31 @@ export const PublicCharacterPayloadSchema = z
     classSource: ClassSourceSchema.optional(),
     spellcastingAbility: AbilityKeySchema.optional(),
     activeCrimsonRite: z.string().max(100).optional(),
+    tokenColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    tokenIcon: z
+      .enum([
+        'initials',
+        'sword',
+        'shield',
+        'wand',
+        'bow',
+        'crown',
+        'flame',
+        'skull',
+        'music',
+        'leaf',
+        'sun',
+        'moon',
+        'book',
+        'axe',
+        'eye',
+        'feather',
+        'paw',
+        'zap',
+        'ghost',
+        'compass',
+      ])
+      .optional(),
     level: z.number().int().min(1).max(20),
     proficiencyBonus: z.number().int().min(2).max(6),
     armorClass: z.number().int().min(1).max(40),
@@ -575,7 +625,14 @@ export type MapTheme = z.infer<typeof MapThemeSchema>;
 export const TerrainShapeSchema = z.enum(['single', 'rect', 'circle', 'line', 'cone']);
 export type TerrainShape = z.infer<typeof TerrainShapeSchema>;
 
-export const TerrainKindSchema = z.enum(['obstacle', 'object', 'difficult_terrain', 'hazard']);
+export const TerrainKindSchema = z.enum([
+  'ground',
+  'building',
+  'obstacle',
+  'object',
+  'difficult_terrain',
+  'hazard',
+]);
 export type TerrainKind = z.infer<typeof TerrainKindSchema>;
 
 export const TerrainDirectionSchema = z.enum(['north', 'south', 'east', 'west']);
@@ -590,6 +647,76 @@ export const TerrainColorToneSchema = z.enum([
   'nature',
 ]);
 export type TerrainColorTone = z.infer<typeof TerrainColorToneSchema>;
+
+export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+export const PcTokenIconSchema = z.enum([
+  'initials',
+  'sword',
+  'shield',
+  'wand',
+  'bow',
+  'crown',
+  'flame',
+  'skull',
+  'music',
+  'leaf',
+  'sun',
+  'moon',
+  'book',
+  'axe',
+  'eye',
+  'feather',
+  'paw',
+  'zap',
+  'ghost',
+  'compass',
+]);
+export type PcTokenIcon = z.infer<typeof PcTokenIconSchema>;
+
+export const TerrainTextureSchema = z.enum([
+  'solid',
+  'stone',
+  'brick',
+  'wood',
+  'water',
+  'grass',
+  'lava',
+  'sand',
+  'ice',
+  'arcane_runes',
+  'mud',
+  'metal',
+  'roof_tile',
+  'roof_thatch',
+  'wood_floor',
+  'cobblestone',
+  'house_wall',
+  'carpet',
+]);
+export type TerrainTexture = z.infer<typeof TerrainTextureSchema>;
+
+export const TerrainElementIconSchema = z.enum([
+  'none',
+  'door',
+  'window',
+  'table',
+  'chair',
+  'bar_counter',
+  'bed',
+  'chest',
+  'bookshelf',
+  'fireplace',
+  'stairs',
+  'trapdoor',
+  'barrel',
+  'alchemy',
+  'altar',
+  'throne',
+  'weapon_rack',
+  'torch',
+]);
+export type TerrainElementIcon = z.infer<typeof TerrainElementIconSchema>;
 
 export const CombatantAttackSchema = z.object({
   id: NonEmptyIdSchema,
@@ -613,7 +740,7 @@ export type DeathSaves = z.infer<typeof DeathSavesSchema>;
 
 export const EncounterTerrainItemSchema = z.object({
   id: NonEmptyIdSchema,
-  name: z.string().min(1).max(140),
+  name: z.string().max(140).default(''),
   kind: TerrainKindSchema,
   shape: TerrainShapeSchema,
   x: z.number().int().min(0).max(60),
@@ -631,6 +758,11 @@ export const EncounterTerrainItemSchema = z.object({
   blocksMovement: z.boolean().default(true),
   isDifficultTerrain: z.boolean().default(false),
   colorTone: TerrainColorToneSchema.default('stone'),
+  customColor: HexColorSchema.optional(),
+  texture: TerrainTextureSchema.default('solid'),
+  icon: TerrainElementIconSchema.optional(),
+  hasInterior: z.boolean().default(false),
+  linkedEncounterId: NonEmptyIdSchema.optional(),
   visibility: VisibilitySchema,
 });
 export type EncounterTerrainItem = z.infer<typeof EncounterTerrainItemSchema>;
@@ -659,6 +791,7 @@ export const EncounterWaveMonsterSchema = z.object({
   quantity: z.number().int().min(1).max(20).default(1),
   spawnX: z.number().int().min(0).max(60).optional(),
   spawnY: z.number().int().min(0).max(60).optional(),
+  tokenColor: HexColorSchema.optional(),
   visibility: VisibilitySchema.default('public'),
   attacks: z.array(CombatantAttackSchema).default([]),
 });
@@ -702,6 +835,8 @@ export const EncounterCombatantSchema = z.object({
   attacks: z.array(CombatantAttackSchema).default([]),
   deathSaves: DeathSavesSchema.optional(),
   waveId: NonEmptyIdSchema.optional(),
+  tokenColor: HexColorSchema.optional(),
+  tokenIcon: PcTokenIconSchema.optional(),
   dmNotes: z.string().max(4000).optional(),
 });
 export type EncounterCombatant = z.infer<typeof EncounterCombatantSchema>;
@@ -734,6 +869,9 @@ export const EncounterDocSchema = z.object({
   terrain: z.array(EncounterTerrainItemSchema).default([]),
   waves: z.array(EncounterWaveSchema).default([]),
   combatants: z.array(EncounterCombatantSchema),
+  parentEncounterId: NonEmptyIdSchema.optional(),
+  parentTerrainId: NonEmptyIdSchema.optional(),
+  isInterior: z.boolean().default(false),
   visibility: VisibilitySchema,
   dmNotes: z.string().max(15000).optional(),
   updatedAt: IsoDateTimeSchema,
@@ -757,6 +895,9 @@ export const PublicEncounterPayloadSchema = z
     fogCells: z.array(z.string().max(12)),
     terrain: z.array(PublicEncounterTerrainItemSchema),
     combatants: z.array(PublicEncounterCombatantSchema),
+    parentEncounterId: NonEmptyIdSchema.optional(),
+    parentTerrainId: NonEmptyIdSchema.optional(),
+    isInterior: z.boolean().default(false),
     visibility: z.literal('public'),
     updatedAt: IsoDateTimeSchema,
   })
@@ -1038,6 +1179,8 @@ export const TERRAIN_SHAPE_LABELS: Readonly<Record<TerrainShape, string>> = {
 };
 
 export const TERRAIN_KIND_LABELS: Readonly<Record<TerrainKind, string>> = {
+  ground: 'Suelo / Mapa',
+  building: 'Casa / Edificio',
   obstacle: 'Obstáculo sólido',
   object: 'Objeto interactivo',
   difficult_terrain: 'Terreno difícil',
@@ -1057,4 +1200,69 @@ export const MAP_THEME_LABELS: Readonly<Record<MapTheme, string>> = {
   cavern: 'Caverna subterránea',
   tavern: 'Taberna / Interior',
   arcane: 'Santuario arcano',
+};
+
+export const PC_TOKEN_ICON_LABELS: Readonly<Record<PcTokenIcon, string>> = {
+  initials: 'Iniciales',
+  sword: 'Espada',
+  shield: 'Escudo',
+  wand: 'Varita',
+  bow: 'Arco',
+  crown: 'Corona',
+  flame: 'Llama',
+  skull: 'Calavera',
+  music: 'Música',
+  leaf: 'Hoja',
+  sun: 'Sol',
+  moon: 'Luna',
+  book: 'Grimorio',
+  axe: 'Hacha',
+  eye: 'Ojo',
+  feather: 'Pluma',
+  paw: 'Garra',
+  zap: 'Rayo',
+  ghost: 'Espectro',
+  compass: 'Brújula',
+};
+
+export const TERRAIN_TEXTURE_LABELS: Readonly<Record<TerrainTexture, string>> = {
+  solid: 'Sólido',
+  stone: 'Piedra',
+  brick: 'Ladrillo',
+  wood: 'Madera',
+  water: 'Agua',
+  grass: 'Hierba',
+  lava: 'Lava',
+  sand: 'Arena',
+  ice: 'Hielo',
+  arcane_runes: 'Runas arcanas',
+  mud: 'Barro',
+  metal: 'Metal',
+  roof_tile: 'Tejado (tejas)',
+  roof_thatch: 'Tejado de paja',
+  wood_floor: 'Suelo de madera',
+  cobblestone: 'Adoquín',
+  house_wall: 'Fachada entramada',
+  carpet: 'Alfombra / Tapiz',
+};
+
+export const TERRAIN_ELEMENT_ICON_LABELS: Readonly<Record<TerrainElementIcon, string>> = {
+  none: 'Ninguno',
+  door: 'Puerta',
+  window: 'Ventana',
+  table: 'Mesa',
+  chair: 'Silla / Sillón',
+  bar_counter: 'Barra',
+  bed: 'Cama',
+  chest: 'Cofre',
+  bookshelf: 'Estantería',
+  fireplace: 'Chimenea',
+  stairs: 'Escaleras',
+  trapdoor: 'Trampilla',
+  barrel: 'Barril / Cajas',
+  alchemy: 'Alquimia',
+  altar: 'Altar',
+  throne: 'Trono',
+  weapon_rack: 'Armero',
+  torch: 'Antorcha',
 };

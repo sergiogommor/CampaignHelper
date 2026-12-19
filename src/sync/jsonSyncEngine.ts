@@ -195,6 +195,8 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
     ...(character.activeCrimsonRite !== undefined
       ? { activeCrimsonRite: character.activeCrimsonRite }
       : {}),
+    ...(character.tokenColor !== undefined ? { tokenColor: character.tokenColor } : {}),
+    ...(character.tokenIcon !== undefined ? { tokenIcon: character.tokenIcon } : {}),
     level: character.level,
     proficiencyBonus: character.proficiencyBonus,
     armorClass: character.armorClass,
@@ -228,7 +230,10 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
   };
 }
 
-function toPublicEncounter(encounter: EncounterDoc): PublicEncounterPayload {
+function toPublicEncounter(
+  encounter: EncounterDoc,
+  publicEncounterIds: ReadonlySet<string>,
+): PublicEncounterPayload {
   const fogSet = new Set(encounter.fogCells);
 
   const visibleTerrain = encounter.terrain
@@ -237,27 +242,37 @@ function toPublicEncounter(encounter: EncounterDoc): PublicEncounterPayload {
       const cells = getTerrainOccupiedCells(item, encounter.gridCols, encounter.gridRows);
       return !isEntityHiddenByFog(cells, encounter.fogEnabled, fogSet);
     })
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      kind: item.kind,
-      shape: item.shape,
-      x: item.x,
-      y: item.y,
-      width: item.width,
-      height: item.height,
-      radius: item.radius,
-      ...(item.endX !== undefined ? { endX: item.endX } : {}),
-      ...(item.endY !== undefined ? { endY: item.endY } : {}),
-      length: item.length,
-      direction: item.direction,
-      description: item.description,
-      cover: item.cover,
-      blocksMovement: item.blocksMovement,
-      isDifficultTerrain: item.isDifficultTerrain,
-      colorTone: item.colorTone,
-      visibility: 'public' as const,
-    }));
+    .map((item) => {
+      const canEnter = Boolean(
+        item.hasInterior && item.linkedEncounterId && publicEncounterIds.has(item.linkedEncounterId),
+      );
+      return {
+        id: item.id,
+        name: item.name,
+        kind: item.kind,
+        shape: item.shape,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        radius: item.radius,
+        ...(item.endX !== undefined ? { endX: item.endX } : {}),
+        ...(item.endY !== undefined ? { endY: item.endY } : {}),
+        length: item.length,
+        direction: item.direction,
+        description: item.description,
+        cover: item.cover,
+        blocksMovement: item.blocksMovement,
+        isDifficultTerrain: item.isDifficultTerrain,
+        colorTone: item.colorTone,
+        ...(item.customColor !== undefined ? { customColor: item.customColor } : {}),
+        texture: item.texture ?? 'solid',
+        ...(item.icon !== undefined ? { icon: item.icon } : {}),
+        hasInterior: canEnter,
+        ...(canEnter && item.linkedEncounterId ? { linkedEncounterId: item.linkedEncounterId } : {}),
+        visibility: 'public' as const,
+      };
+    });
 
   const visibleCombatants = encounter.combatants
     .filter((c) => {
@@ -310,6 +325,8 @@ function toPublicEncounter(encounter: EncounterDoc): PublicEncounterPayload {
           }
         : {}),
       ...(c.waveId !== undefined ? { waveId: c.waveId } : {}),
+      ...(c.tokenColor !== undefined ? { tokenColor: c.tokenColor } : {}),
+      ...(c.tokenIcon !== undefined ? { tokenIcon: c.tokenIcon } : {}),
     }));
 
   return {
@@ -328,6 +345,13 @@ function toPublicEncounter(encounter: EncounterDoc): PublicEncounterPayload {
     fogCells: [...encounter.fogCells],
     terrain: visibleTerrain,
     combatants: visibleCombatants,
+    ...(encounter.parentEncounterId && publicEncounterIds.has(encounter.parentEncounterId)
+      ? { parentEncounterId: encounter.parentEncounterId }
+      : {}),
+    ...(encounter.parentTerrainId !== undefined
+      ? { parentTerrainId: encounter.parentTerrainId }
+      : {}),
+    isInterior: encounter.isInterior ?? false,
     visibility: 'public' as const,
     updatedAt: encounter.updatedAt,
   };
@@ -423,6 +447,8 @@ export async function exportPlayerSyncBundle(
       0,
     );
 
+  const publicEncounterIds = new Set(publicEncounters.map((e) => e.id));
+
   const rawBundle: PlayerSyncBundle = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     bundleType: 'player_sync',
@@ -433,7 +459,7 @@ export async function exportPlayerSyncBundle(
     sessions: publicSessions.map(toPublicSession),
     lore: publicLore.map(toPublicLore),
     characters: publicCharacters.map(toPublicCharacter),
-    encounters: publicEncounters.map(toPublicEncounter),
+    encounters: publicEncounters.map((enc) => toPublicEncounter(enc, publicEncounterIds)),
   };
 
   // Validación estricta final: garantiza estructuralmente cero campos privados del DM
@@ -742,6 +768,7 @@ export async function importPortableBundle(
           if (bundle.encounters.length > 0) {
             const publicEncounters: EncounterDoc[] = bundle.encounters.map((enc) => ({
               ...enc,
+              isInterior: enc.isInterior ?? false,
               waves: [],
             }));
             await targetDb.encounters.bulkPut(publicEncounters);

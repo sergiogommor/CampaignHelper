@@ -4,6 +4,8 @@ import {
   ArcanaVaultDB,
   applyCombatantHpDelta,
   createEncounter,
+  createInteriorEncounter,
+  deleteEncounter,
   deployEncounterWave,
   importPartyToEncounter,
   rollCombatDice,
@@ -323,5 +325,272 @@ describe('Persistencia IndexedDB, oleadas y privacidad JSON de Combate', () => {
     expect(importedEncs).toHaveLength(1);
     expect(importedEncs[0]?.id).toBe('enc_puente_piedra');
     expect(importedEncs[0]?.waves).toEqual([]);
+  });
+
+  it('conserva customColor, texture, tokenColor y tokenIcon en importación, oleadas y exportación player_sync', async () => {
+    await seedDemoCampaign(dmDb);
+    const enc = await createEncounter(dmDb, {
+      campaignId: DEMO_CAMPAIGN_ID,
+      name: 'Prueba de Apariencia Táctica',
+      gridCols: 12,
+      gridRows: 10,
+      visibility: 'public',
+    });
+
+    // Los PJ demo ya tienen tokenColor y tokenIcon -> deben propagarse al cargar el grupo
+    const withParty = await importPartyToEncounter(dmDb, enc.id);
+    const thrain = withParty?.combatants.find((c) => c.sourceCharacterId === 'char_thrain');
+    const lyra = withParty?.combatants.find((c) => c.sourceCharacterId === 'char_lyra');
+    expect(thrain?.tokenColor).toBe('#10b981');
+    expect(thrain?.tokenIcon).toBe('shield');
+    expect(lyra?.tokenColor).toBe('#38bdf8');
+    expect(lyra?.tokenIcon).toBe('wand');
+
+    // Añadir terreno con color y textura personalizados y una oleada con color de enemigo
+    await updateEncounter(dmDb, enc.id, {
+      terrain: [
+        {
+          id: 'ter_custom_tex',
+          name: 'Muro rúnico de obsidiana',
+          kind: 'obstacle',
+          shape: 'rect',
+          x: 4,
+          y: 4,
+          width: 2,
+          height: 1,
+          radius: 1,
+          length: 2,
+          direction: 'east',
+          description: 'Bloque tallado con textura personalizada.',
+          cover: 'three_quarters',
+          blocksMovement: true,
+          isDifficultTerrain: false,
+          colorTone: 'arcane',
+          customColor: '#7c3aed',
+          texture: 'arcane_runes',
+          hasInterior: false,
+          visibility: 'public',
+        },
+      ],
+      waves: [
+        {
+          id: 'wave_color_test',
+          name: 'Guardia escarlata',
+          order: 2,
+          triggerNote: 'Al sonar la campana',
+          deployed: false,
+          monsters: [
+            {
+              id: 'wm_escarlata',
+              name: 'Guardia',
+              creatureTypeLabel: 'Humanoide',
+              size: 'Medium',
+              hpMax: 11,
+              armorClass: 16,
+              speedFt: 30,
+              initiativeMod: 1,
+              quantity: 1,
+              spawnX: 8,
+              spawnY: 5,
+              tokenColor: '#be123c',
+              visibility: 'public',
+              attacks: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Desplegar oleada -> tokenColor debe copiarse al combatiente generado
+    const deployed = await deployEncounterWave(dmDb, enc.id, 'wave_color_test', 'grouped');
+    const spawned = deployed?.encounter.combatants.find((c) => c.name === 'Guardia');
+    expect(spawned?.tokenColor).toBe('#be123c');
+    expect(spawned?.tokenIcon).toBeUndefined();
+
+    // Exportar player_sync -> validar estrictamente -> importar en playerDb
+    const { bundle } = await exportPlayerSyncBundle(dmDb, DEMO_CAMPAIGN_ID);
+    const validation = parseAndValidateBundle(JSON.stringify(bundle));
+    expect(validation.ok).toBe(true);
+    if (!validation.ok) return;
+
+    await importPortableBundle(playerDb, validation.bundle);
+    const syncedEnc = await playerDb.encounters.get(enc.id);
+    const syncedTerrain = syncedEnc?.terrain.find((t) => t.id === 'ter_custom_tex');
+    expect(syncedTerrain?.customColor).toBe('#7c3aed');
+    expect(syncedTerrain?.texture).toBe('arcane_runes');
+
+    const syncedThrain = syncedEnc?.combatants.find((c) => c.sourceCharacterId === 'char_thrain');
+    expect(syncedThrain?.tokenColor).toBe('#10b981');
+    expect(syncedThrain?.tokenIcon).toBe('shield');
+
+    const syncedGuard = syncedEnc?.combatants.find((c) => c.name === 'Guardia');
+    expect(syncedGuard?.tokenColor).toBe('#be123c');
+  });
+
+  it('soporta suelo sin nombre (hierba), casas con texturas e interiores enlazados con privacidad y borrado en cascada', async () => {
+    await seedDemoCampaign(dmDb);
+    const village = await createEncounter(dmDb, {
+      campaignId: DEMO_CAMPAIGN_ID,
+      name: 'Plaza del Pueblo',
+      gridCols: 16,
+      gridRows: 12,
+      mapTheme: 'forest',
+      visibility: 'public',
+    });
+
+    await updateEncounter(dmDb, village.id, {
+      terrain: [
+        {
+          id: 'ter_grass_ground',
+          name: '',
+          kind: 'ground',
+          shape: 'rect',
+          x: 0,
+          y: 0,
+          width: 6,
+          height: 6,
+          radius: 1,
+          length: 1,
+          direction: 'east',
+          description: '',
+          cover: 'none',
+          blocksMovement: false,
+          isDifficultTerrain: false,
+          colorTone: 'nature',
+          customColor: '#15803d',
+          texture: 'grass',
+          hasInterior: false,
+          visibility: 'public',
+        },
+        {
+          id: 'ter_taverna',
+          name: 'Taberna del Dragón Dormido',
+          kind: 'building',
+          shape: 'rect',
+          x: 8,
+          y: 2,
+          width: 4,
+          height: 3,
+          radius: 1,
+          length: 1,
+          direction: 'east',
+          description: 'Casa de madera con tejado de tejas.',
+          cover: 'total',
+          blocksMovement: true,
+          isDifficultTerrain: false,
+          colorTone: 'wood',
+          customColor: '#9a3412',
+          texture: 'roof_tile',
+          hasInterior: false,
+          visibility: 'public',
+        },
+        {
+          id: 'ter_casa_secreta',
+          name: 'Cobertizo del Culto',
+          kind: 'building',
+          shape: 'rect',
+          x: 8,
+          y: 7,
+          width: 3,
+          height: 2,
+          radius: 1,
+          length: 1,
+          direction: 'east',
+          description: 'Un cobertizo aparentemente abandonado.',
+          cover: 'total',
+          blocksMovement: true,
+          isDifficultTerrain: false,
+          colorTone: 'wood',
+          customColor: '#78350f',
+          texture: 'roof_thatch',
+          hasInterior: false,
+          visibility: 'public',
+        },
+      ],
+    });
+
+    const pubInteriorRes = await createInteriorEncounter(dmDb, {
+      parentEncounterId: village.id,
+      terrainId: 'ter_taverna',
+      gridCols: 12,
+      gridRows: 10,
+      mapTheme: 'tavern',
+    });
+    expect(pubInteriorRes).toBeDefined();
+    expect(pubInteriorRes?.interior.isInterior).toBe(true);
+    expect(pubInteriorRes?.interior.parentEncounterId).toBe(village.id);
+    expect(pubInteriorRes?.interior.parentTerrainId).toBe('ter_taverna');
+
+    await updateEncounter(dmDb, pubInteriorRes!.interior.id, {
+      terrain: [
+        {
+          id: 'ter_int_mesa',
+          name: 'Mesa de la taberna',
+          kind: 'obstacle',
+          shape: 'rect',
+          x: 3,
+          y: 3,
+          width: 2,
+          height: 1,
+          radius: 1,
+          length: 2,
+          direction: 'east',
+          description: 'Mesa robusta de roble.',
+          cover: 'half',
+          blocksMovement: false,
+          isDifficultTerrain: true,
+          colorTone: 'wood',
+          customColor: '#78350f',
+          texture: 'wood',
+          icon: 'table',
+          hasInterior: false,
+          visibility: 'public',
+        },
+      ],
+    });
+
+    const secretInteriorRes = await createInteriorEncounter(dmDb, {
+      parentEncounterId: village.id,
+      terrainId: 'ter_casa_secreta',
+      gridCols: 10,
+      gridRows: 8,
+      mapTheme: 'dungeon',
+    });
+    expect(secretInteriorRes).toBeDefined();
+    await updateEncounter(dmDb, secretInteriorRes!.interior.id, { visibility: 'dm_only' });
+
+    // Exportar player_sync -> validar -> importar en playerDb
+    const { bundle } = await exportPlayerSyncBundle(dmDb, DEMO_CAMPAIGN_ID);
+    const validation = parseAndValidateBundle(JSON.stringify(bundle));
+    expect(validation.ok).toBe(true);
+    if (!validation.ok) return;
+
+    await importPortableBundle(playerDb, validation.bundle);
+    const syncedVillage = await playerDb.encounters.get(village.id);
+    const syncedGrass = syncedVillage?.terrain.find((t) => t.id === 'ter_grass_ground');
+    expect(syncedGrass?.name).toBe('');
+    expect(syncedGrass?.kind).toBe('ground');
+    expect(syncedGrass?.texture).toBe('grass');
+
+    const syncedTavern = syncedVillage?.terrain.find((t) => t.id === 'ter_taverna');
+    expect(syncedTavern?.hasInterior).toBe(true);
+    expect(syncedTavern?.linkedEncounterId).toBe(pubInteriorRes?.interior.id);
+
+    const syncedSecretShed = syncedVillage?.terrain.find((t) => t.id === 'ter_casa_secreta');
+    expect(syncedSecretShed?.hasInterior).toBe(false);
+    expect(syncedSecretShed?.linkedEncounterId).toBeUndefined();
+
+    const syncedTavernInterior = await playerDb.encounters.get(pubInteriorRes!.interior.id);
+    expect(syncedTavernInterior?.isInterior).toBe(true);
+    expect(syncedTavernInterior?.parentEncounterId).toBe(village.id);
+    expect(syncedTavernInterior?.terrain.find((t) => t.id === 'ter_int_mesa')?.icon).toBe('table');
+
+    const syncedSecretInterior = await playerDb.encounters.get(secretInteriorRes!.interior.id);
+    expect(syncedSecretInterior).toBeUndefined();
+
+    // Borrar el mapa exterior debe eliminar en cascada sus mapas interiores
+    await deleteEncounter(dmDb, village.id);
+    expect(await dmDb.encounters.get(pubInteriorRes!.interior.id)).toBeUndefined();
+    expect(await dmDb.encounters.get(secretInteriorRes!.interior.id)).toBeUndefined();
   });
 });

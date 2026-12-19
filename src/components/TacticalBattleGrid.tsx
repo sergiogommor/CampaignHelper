@@ -9,6 +9,7 @@ import {
 import {
   Box,
   CloudFog,
+  DoorOpen,
   Eraser,
   Eye,
   EyeOff,
@@ -17,7 +18,9 @@ import {
   MousePointer2,
   Ruler,
   Shield,
+  Skull,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   type EncounterCombatant,
@@ -25,11 +28,25 @@ import {
   type EncounterTerrainItem,
   type MapTheme,
   type TerrainColorTone,
+  type TerrainElementIcon,
+  type TerrainKind,
+  type TerrainTexture,
   COVER_LEVEL_LABELS,
   GRID_CELLS_BY_SIZE,
+  TERRAIN_ELEMENT_ICON_LABELS,
   TERRAIN_KIND_LABELS,
   TERRAIN_SHAPE_LABELS,
+  TERRAIN_TEXTURE_LABELS,
 } from '../domain/schemas.ts';
+import {
+  ColorSwatchPicker,
+  DEFAULT_TERRAIN_TONE_HEX,
+  PcTokenIconGlyph,
+  TerrainElementIconGlyph,
+  getContrastTextColor,
+  getDefaultCombatantColor,
+  getTerrainTextureStyle,
+} from './combatVisuals.tsx';
 import {
   buildAllFogCells,
   calculateMoveCost,
@@ -43,7 +60,13 @@ import {
   measureGridDistanceFt,
 } from '../domain/tacticalGrid.ts';
 
-export type GridTool = 'select' | 'place_terrain' | 'fog_paint' | 'fog_reveal' | 'measure';
+export type GridTool =
+  | 'select'
+  | 'place_terrain'
+  | 'place_monster'
+  | 'fog_paint'
+  | 'fog_reveal'
+  | 'measure';
 
 interface TacticalBattleGridProps {
   encounter: EncounterDoc;
@@ -57,12 +80,22 @@ interface TacticalBattleGridProps {
   onSelectCombatant: (id: string | null) => void;
   selectedTerrainId: string | null;
   onSelectTerrain: (id: string | null) => void;
+  pendingMonsterLabel?: string | null;
+  onPlaceMonsterAt: (x: number, y: number) => void;
+  onCancelPendingMonster: () => void;
   onMoveCombatant: (combatantId: string, x: number, y: number) => void;
   onPlaceTerrainAt: (x: number, y: number) => void;
   onUpdateFogCells: (nextFogCells: string[], nextEnabled?: boolean) => void;
   onDeleteTerrain: (terrainId: string) => void;
   onToggleTerrainVisibility: (terrainId: string) => void;
   onUpdateTerrainDescription: (terrainId: string, description: string, dmNotes?: string) => void;
+  onUpdateTerrainAppearance: (
+    terrainId: string,
+    patch: { customColor?: string; texture?: TerrainTexture; icon?: TerrainElementIcon },
+  ) => void;
+  availableInteriorIds?: ReadonlySet<string>;
+  onEnterInterior: (encounterId: string) => void;
+  onCreateInteriorForTerrain: (terrainId: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -74,15 +107,6 @@ const THEME_CLASSES: Readonly<Record<MapTheme, string>> = {
   arcane: 'bg-[#191628]',
 };
 
-const TONE_CELL_CLASSES: Readonly<Record<TerrainColorTone, string>> = {
-  stone: 'bg-slate-600/75 border-slate-400/70',
-  wood: 'bg-amber-900/75 border-amber-600/70',
-  arcane: 'bg-violet-700/60 border-violet-400/70',
-  fire: 'bg-orange-700/65 border-amber-400/80',
-  water: 'bg-sky-800/65 border-sky-400/70',
-  nature: 'bg-emerald-800/65 border-emerald-400/70',
-};
-
 const TONE_BADGE_CLASSES: Readonly<Record<TerrainColorTone, string>> = {
   stone: 'bg-slate-600/40 text-slate-200',
   wood: 'bg-amber-800/40 text-amber-200',
@@ -90,6 +114,18 @@ const TONE_BADGE_CLASSES: Readonly<Record<TerrainColorTone, string>> = {
   fire: 'bg-orange-700/40 text-orange-200',
   water: 'bg-sky-700/40 text-sky-200',
   nature: 'bg-emerald-700/40 text-emerald-200',
+};
+
+const TERRAIN_TEXTURE_KEYS = Object.keys(TERRAIN_TEXTURE_LABELS) as TerrainTexture[];
+const TERRAIN_ICON_KEYS = Object.keys(TERRAIN_ELEMENT_ICON_LABELS) as TerrainElementIcon[];
+
+const TERRAIN_LAYER_PRIORITY: Readonly<Record<TerrainKind, number>> = {
+  ground: 0,
+  difficult_terrain: 1,
+  hazard: 2,
+  building: 3,
+  obstacle: 4,
+  object: 5,
 };
 
 export function TacticalBattleGrid({
@@ -104,12 +140,19 @@ export function TacticalBattleGrid({
   onSelectCombatant,
   selectedTerrainId,
   onSelectTerrain,
+  pendingMonsterLabel,
+  onPlaceMonsterAt,
+  onCancelPendingMonster,
   onMoveCombatant,
   onPlaceTerrainAt,
   onUpdateFogCells,
   onDeleteTerrain,
   onToggleTerrainVisibility,
   onUpdateTerrainDescription,
+  onUpdateTerrainAppearance,
+  availableInteriorIds,
+  onEnterInterior,
+  onCreateInteriorForTerrain,
   onNotify,
 }: TacticalBattleGridProps) {
   const canEdit = isDm && !hideDmSecrets;
@@ -140,7 +183,11 @@ export function TacticalBattleGrid({
     const blockingSet = new Set<string>();
     const difficultSet = new Set<string>();
 
-    for (const item of encounter.terrain) {
+    const orderedTerrain = encounter.terrain.toSorted(
+      (a, b) => TERRAIN_LAYER_PRIORITY[a.kind] - TERRAIN_LAYER_PRIORITY[b.kind],
+    );
+
+    for (const item of orderedTerrain) {
       const cells = getTerrainOccupiedCells(item, cols, rows);
       const hiddenByFog = isEntityHiddenByFog(cells, encounter.fogEnabled, fogSet);
       if (hideDmSecrets && (item.visibility !== 'public' || hiddenByFog)) continue;
@@ -243,6 +290,10 @@ export function TacticalBattleGrid({
     }
     if (activeTool === 'place_terrain' && canEdit) {
       onPlaceTerrainAt(x, y);
+      return;
+    }
+    if (activeTool === 'place_monster' && canEdit) {
+      onPlaceMonsterAt(x, y);
       return;
     }
     if (activeTool === 'measure') {
@@ -485,6 +536,27 @@ export function TacticalBattleGrid({
         ) : null}
       </div>
 
+      {/* Indicador activo al colocar un enemigo (mutuamente excluyente con terreno) */}
+      {canEdit && activeTool === 'place_monster' && pendingMonsterLabel ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-crimson/60 bg-crimson/15 px-3 py-2 text-xs text-text-primary"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold text-crimson">
+            <Skull className="h-4 w-4" aria-hidden="true" />
+            Colocando enemigo: {pendingMonsterLabel} — Pulsa una casilla del mapa
+          </span>
+          <button
+            type="button"
+            onClick={onCancelPendingMonster}
+            className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-crimson/40 bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-crimson"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+            Cancelar
+          </button>
+        </div>
+      ) : null}
+
       {/* Estado contextual de herramienta */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
         <p role="status" aria-live="polite">
@@ -495,14 +567,16 @@ export function TacticalBattleGrid({
                 ? `Origen: ${columnLabel(measureOrigin.x)}${measureOrigin.y + 1}. Pulsa una casilla de destino.`
                 : 'Pulsa la casilla de origen para medir distancia.'
             : activeTool === 'place_terrain'
-              ? 'Pulsa cualquier casilla del mapa para colocar el obstáculo/objeto configurado en "Terreno y Formas".'
-              : activeTool === 'fog_paint'
-                ? 'Haz clic o arrastra sobre el mapa para cubrir casillas con niebla.'
-                : activeTool === 'fog_reveal'
-                  ? 'Haz clic o arrastra sobre el mapa para revelar casillas ocultas.'
-                  : selectedCombatant
-                    ? `Token seleccionado: ${selectedCombatant.name} (vel. ${selectedCombatant.speedFt} pies). Pulsa una casilla libre para moverlo.`
-                    : `Cuadrícula ${cols}×${rows} (1 casilla = 1,5 m / ${encounter.cellSizeFt} pies). Usa flechas o clic para explorar.`}
+              ? 'Modo Terreno activo: pulsa una casilla para colocar solo el obstáculo u objeto configurado en "Terreno y Formas".'
+              : activeTool === 'place_monster'
+                ? `Modo Enemigo activo: pulsa una casilla para colocar ${pendingMonsterLabel ?? 'el enemigo'}.`
+                : activeTool === 'fog_paint'
+                  ? 'Haz clic o arrastra sobre el mapa para cubrir casillas con niebla.'
+                  : activeTool === 'fog_reveal'
+                    ? 'Haz clic o arrastra sobre el mapa para revelar casillas ocultas.'
+                    : selectedCombatant
+                      ? `Token seleccionado: ${selectedCombatant.name} (vel. ${selectedCombatant.speedFt} pies). Pulsa una casilla libre para moverlo.`
+                      : `Cuadrícula ${cols}×${rows} (1 casilla = 1,5 m / ${encounter.cellSizeFt} pies). Usa flechas o clic para explorar.`}
         </p>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <span className="inline-flex items-center gap-1">
@@ -580,7 +654,11 @@ export function TacticalBattleGrid({
                     if (hideFromPlayer) {
                       ariaParts.push('oculta por niebla');
                     } else {
-                      if (topTerrain) ariaParts.push(topTerrain.name);
+                      if (topTerrain) {
+                        ariaParts.push(
+                          topTerrain.name.trim() || TERRAIN_KIND_LABELS[topTerrain.kind],
+                        );
+                      }
                       if (occupant) {
                         ariaParts.push(
                           `${occupant.name} (${occupant.hpCurrent}/${occupant.hpMax} PG${
@@ -591,12 +669,38 @@ export function TacticalBattleGrid({
                       if (fogged) ariaParts.push('cubierta con niebla (visible para DM)');
                     }
 
-                    const occupantTone =
-                      occupant?.kind === 'pc'
-                        ? 'bg-emerald/90 text-[#0d1412] border-emerald'
-                        : occupant?.kind === 'ally'
-                          ? 'bg-arcane/90 text-white border-arcane'
-                          : 'bg-crimson/90 text-white border-crimson';
+                    const hasVisibleInterior = Boolean(
+                      topTerrain?.hasInterior &&
+                        topTerrain.linkedEncounterId &&
+                        availableInteriorIds?.has(topTerrain.linkedEncounterId),
+                    );
+                    const isTerrainAnchor =
+                      topTerrain !== undefined && x === topTerrain.x && y === topTerrain.y;
+                    const showTerrainLabel = Boolean(
+                      topTerrain &&
+                        (topTerrain.name.trim().length > 0 ||
+                          topTerrain.kind === 'hazard' ||
+                          topTerrain.kind === 'object' ||
+                          (Boolean(topTerrain.icon && topTerrain.icon !== 'none') &&
+                            isTerrainAnchor) ||
+                          (hasVisibleInterior && isTerrainAnchor)),
+                    );
+
+                    const terrainColorHex = topTerrain
+                      ? (topTerrain.customColor ?? DEFAULT_TERRAIN_TONE_HEX[topTerrain.colorTone])
+                      : null;
+                    const terrainStyle =
+                      !hideFromPlayer && topTerrain && terrainColorHex
+                        ? getTerrainTextureStyle(terrainColorHex, topTerrain.texture ?? 'solid')
+                        : undefined;
+
+                    const combatantBg = occupant
+                      ? (occupant.tokenColor ?? getDefaultCombatantColor(occupant.kind))
+                      : null;
+                    const combatantFg = combatantBg ? getContrastTextColor(combatantBg) : '#ffffff';
+                    const showPcIcon =
+                      occupant?.kind === 'pc' &&
+                      Boolean(occupant.tokenIcon && occupant.tokenIcon !== 'initials');
 
                     return (
                       <button
@@ -607,6 +711,7 @@ export function TacticalBattleGrid({
                         tabIndex={focusedCell.x === x && focusedCell.y === y ? 0 : -1}
                         aria-label={ariaParts.join(', ')}
                         aria-selected={isSelectedComb || isSelectedTer}
+                        style={terrainStyle}
                         onPointerDown={(e) => handlePointerDown(e, x, y)}
                         onPointerEnter={() => handlePointerEnter(x, y)}
                         onClick={() => {
@@ -614,38 +719,67 @@ export function TacticalBattleGrid({
                             handleCellAction(x, y);
                           }
                         }}
+                        onDoubleClick={() => {
+                          if (
+                            activeTool === 'select' &&
+                            !hideFromPlayer &&
+                            hasVisibleInterior &&
+                            topTerrain?.linkedEncounterId
+                          ) {
+                            onEnterInterior(topTerrain.linkedEncounterId);
+                          }
+                        }}
                         className={`relative flex aspect-square min-h-9 min-w-9 select-none items-center justify-center overflow-hidden rounded-[3px] border text-[10px] transition-colors focus-visible:z-20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ${
                           hideFromPlayer
                             ? 'border-slate-800 bg-[#0b0d12] text-slate-700'
                             : topTerrain
-                              ? `${TONE_CELL_CLASSES[topTerrain.colorTone]} ${
-                                  topTerrain.isDifficultTerrain ? 'border-dashed' : ''
-                                }`
+                              ? topTerrain.isDifficultTerrain
+                                ? 'border-dashed'
+                                : topTerrain.kind === 'ground'
+                                  ? 'border-white/10'
+                                  : ''
                               : 'border-white/10 bg-transparent hover:bg-white/5'
                         } ${isSelectedTer ? 'ring-2 ring-inset ring-gold' : ''} ${
+                          !hideFromPlayer && hasVisibleInterior && !isSelectedTer
+                            ? 'ring-1 ring-inset ring-amber-300/70'
+                            : ''
+                        } ${
                           isMeasureEnd ? 'ring-2 ring-inset ring-cyan-400' : ''
                         }`}
                       >
-                        {/* Icono sutil de terreno si no hay token encima */}
-                        {!hideFromPlayer && topTerrain && !occupant ? (
-                          <span className="flex flex-col items-center justify-center px-0.5 text-center leading-none">
-                            {topTerrain.kind === 'hazard' ? (
+                        {/* Icono o etiqueta sutil solo si tiene nombre, es objeto/peligro, tiene icono o tiene interior */}
+                        {!hideFromPlayer && topTerrain && !occupant && showTerrainLabel ? (
+                          <span className="flex flex-col items-center justify-center rounded bg-black/45 px-0.5 py-0.5 text-center leading-none">
+                            {hasVisibleInterior && isTerrainAnchor ? (
+                              <DoorOpen className="h-3.5 w-3.5 text-amber-200" aria-hidden="true" />
+                            ) : topTerrain.icon && topTerrain.icon !== 'none' && isTerrainAnchor ? (
+                              <TerrainElementIconGlyph
+                                icon={topTerrain.icon}
+                                className="h-3.5 w-3.5 text-white"
+                              />
+                            ) : topTerrain.kind === 'hazard' ? (
                               <Flame className="h-3.5 w-3.5 text-amber-200" aria-hidden="true" />
                             ) : topTerrain.kind === 'object' ? (
                               <Info className="h-3 w-3 text-white/90" aria-hidden="true" />
                             ) : null}
-                            <span className="line-clamp-2 text-[8px] font-semibold text-white/90">
-                              {topTerrain.name.slice(0, 8)}
-                            </span>
-                            {topTerrain.cover !== 'none' ? (
-                              <span className="absolute right-0.5 top-0 font-mono text-[8px] font-bold text-gold">
-                                {topTerrain.cover === 'half'
-                                  ? '+2'
-                                  : topTerrain.cover === 'three_quarters'
-                                    ? '+5'
-                                    : 'T'}
+                            {topTerrain.name.trim().length > 0 ? (
+                              <span className="line-clamp-2 text-[8px] font-semibold text-white">
+                                {topTerrain.name.slice(0, 8)}
                               </span>
                             ) : null}
+                          </span>
+                        ) : null}
+                        {!hideFromPlayer &&
+                        topTerrain &&
+                        !occupant &&
+                        topTerrain.cover !== 'none' &&
+                        topTerrain.kind !== 'ground' ? (
+                          <span className="absolute right-0.5 top-0 rounded bg-black/60 px-0.5 font-mono text-[8px] font-bold text-gold">
+                            {topTerrain.cover === 'half'
+                              ? '+2'
+                              : topTerrain.cover === 'three_quarters'
+                                ? '+5'
+                                : 'T'}
                           </span>
                         ) : null}
 
@@ -657,17 +791,31 @@ export function TacticalBattleGrid({
                         ) : null}
 
                         {/* Token de combatiente */}
-                        {!hideFromPlayer && occupant ? (
+                        {!hideFromPlayer && occupant && combatantBg ? (
                           <span
-                            className={`relative z-10 flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-2 font-bold leading-none shadow-md ${occupantTone} ${
+                            style={{
+                              backgroundColor: combatantBg,
+                              color: combatantFg,
+                              borderColor:
+                                bloodied && occupant.hpCurrent > 0 ? '#fcd34d' : combatantFg,
+                            }}
+                            className={`relative z-10 flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-2 font-bold leading-none shadow-md ${
                               isActiveTurn ? 'ring-2 ring-gold ring-offset-1 ring-offset-canvas' : ''
                             } ${isSelectedComb ? 'scale-105 ring-2 ring-white' : ''} ${
                               occupant.hpCurrent === 0 ? 'opacity-45 grayscale' : ''
-                            } ${bloodied && occupant.hpCurrent > 0 ? 'border-amber-300' : ''}`}
+                            }`}
                           >
-                            <span className="text-[10px]">
-                              {isAnchor ? occupant.name.slice(0, 2).toUpperCase() : '·'}
-                            </span>
+                            {isAnchor ? (
+                              showPcIcon && occupant.tokenIcon ? (
+                                <PcTokenIconGlyph icon={occupant.tokenIcon} className="h-3.5 w-3.5" />
+                              ) : (
+                                <span className="text-[10px]">
+                                  {occupant.name.slice(0, 2).toUpperCase()}
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-[10px]">·</span>
+                            )}
                             {isAnchor ? (
                               <span className="mt-0.5 h-1 w-5 overflow-hidden rounded-full bg-black/50">
                                 <span
@@ -714,9 +862,9 @@ export function TacticalBattleGrid({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold text-text-primary">
-                <span>{selectedTerrain.name}</span>
+                <span>{selectedTerrain.name.trim() || TERRAIN_KIND_LABELS[selectedTerrain.kind]}</span>
                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${TONE_BADGE_CLASSES[selectedTerrain.colorTone]}`}>
-                  {TERRAIN_KIND_LABELS[selectedTerrain.kind]} · {TERRAIN_SHAPE_LABELS[selectedTerrain.shape]}
+                  {TERRAIN_KIND_LABELS[selectedTerrain.kind]} · {TERRAIN_SHAPE_LABELS[selectedTerrain.shape]} · {TERRAIN_TEXTURE_LABELS[selectedTerrain.texture ?? 'solid']}
                 </span>
               </h3>
               <p className="mt-1 flex flex-wrap gap-2 text-[11px] text-text-muted">
@@ -738,48 +886,75 @@ export function TacticalBattleGrid({
                 </span>
               </p>
             </div>
-            {canEdit ? (
-              <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectedTerrain.hasInterior &&
+              selectedTerrain.linkedEncounterId &&
+              availableInteriorIds?.has(selectedTerrain.linkedEncounterId) ? (
                 <button
                   type="button"
-                  onClick={() => onToggleTerrainVisibility(selectedTerrain.id)}
-                  className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium ${
-                    selectedTerrain.visibility === 'dm_only'
-                      ? 'bg-crimson/20 text-crimson'
-                      : 'bg-emerald/15 text-emerald'
-                  }`}
-                >
-                  {selectedTerrain.visibility === 'dm_only' ? (
-                    <EyeOff className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {selectedTerrain.visibility === 'dm_only' ? 'Solo DM' : 'Visible'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editingTerrainId === selectedTerrain.id
-                      ? setEditingTerrainId(null)
-                      : startEditingTerrain(selectedTerrain)
-                  }
-                  className="min-h-7 rounded border border-subtle bg-surface px-2 text-[11px] hover:border-gold"
-                >
-                  {editingTerrainId === selectedTerrain.id ? 'Cerrar edición' : 'Editar texto'}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Eliminar ${selectedTerrain.name}`}
                   onClick={() => {
-                    onDeleteTerrain(selectedTerrain.id);
-                    onSelectTerrain(null);
+                    if (selectedTerrain.linkedEncounterId) {
+                      onEnterInterior(selectedTerrain.linkedEncounterId);
+                    }
                   }}
-                  className="rounded p-1 text-text-muted hover:text-crimson"
+                  className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-gold px-2.5 text-[11px] font-semibold text-[#11131a] hover:opacity-90"
                 >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Entrar al interior
                 </button>
-              </div>
-            ) : null}
+              ) : canEdit && selectedTerrain.kind !== 'ground' ? (
+                <button
+                  type="button"
+                  onClick={() => onCreateInteriorForTerrain(selectedTerrain.id)}
+                  className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-gold/50 bg-gold/15 px-2.5 text-[11px] font-semibold text-gold hover:bg-gold/25"
+                >
+                  <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Crear mapa interior
+                </button>
+              ) : null}
+              {canEdit ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onToggleTerrainVisibility(selectedTerrain.id)}
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium ${
+                      selectedTerrain.visibility === 'dm_only'
+                        ? 'bg-crimson/20 text-crimson'
+                        : 'bg-emerald/15 text-emerald'
+                    }`}
+                  >
+                    {selectedTerrain.visibility === 'dm_only' ? (
+                      <EyeOff className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {selectedTerrain.visibility === 'dm_only' ? 'Solo DM' : 'Visible'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editingTerrainId === selectedTerrain.id
+                        ? setEditingTerrainId(null)
+                        : startEditingTerrain(selectedTerrain)
+                    }
+                    className="min-h-7 rounded border border-subtle bg-surface px-2 text-[11px] hover:border-gold"
+                  >
+                    {editingTerrainId === selectedTerrain.id ? 'Cerrar edición' : 'Editar texto'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Eliminar ${selectedTerrain.name || TERRAIN_KIND_LABELS[selectedTerrain.kind]}`}
+                    onClick={() => {
+                      onDeleteTerrain(selectedTerrain.id);
+                      onSelectTerrain(null);
+                    }}
+                    className="rounded p-1 text-text-muted hover:text-crimson"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : null}
+            </div>
           </div>
 
           {editingTerrainId === selectedTerrain.id && canEdit ? (
@@ -829,6 +1004,72 @@ export function TacticalBattleGrid({
                 <p className="rounded-lg border border-crimson/35 bg-crimson/10 p-2 text-crimson">
                   <strong>Nota DM:</strong> {selectedTerrain.dmNotes}
                 </p>
+              ) : null}
+              {canEdit ? (
+                <div className="space-y-2 border-t border-subtle pt-2">
+                  <ColorSwatchPicker
+                    id={`inspect-ter-color-${selectedTerrain.id}`}
+                    label="Color del elemento"
+                    value={
+                      selectedTerrain.customColor ??
+                      DEFAULT_TERRAIN_TONE_HEX[selectedTerrain.colorTone]
+                    }
+                    onChange={(hex) =>
+                      onUpdateTerrainAppearance(selectedTerrain.id, { customColor: hex })
+                    }
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        htmlFor={`inspect-ter-tex-${selectedTerrain.id}`}
+                        className="mb-1 block text-[11px] font-medium text-text-muted"
+                      >
+                        Textura
+                      </label>
+                      <select
+                        id={`inspect-ter-tex-${selectedTerrain.id}`}
+                        value={selectedTerrain.texture ?? 'solid'}
+                        onChange={(e) =>
+                          onUpdateTerrainAppearance(selectedTerrain.id, {
+                            texture: e.target.value as TerrainTexture,
+                          })
+                        }
+                        className="min-h-8 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                      >
+                        {TERRAIN_TEXTURE_KEYS.map((tex) => (
+                          <option key={tex} value={tex}>
+                            {TERRAIN_TEXTURE_LABELS[tex]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`inspect-ter-icon-${selectedTerrain.id}`}
+                        className="mb-1 block text-[11px] font-medium text-text-muted"
+                      >
+                        Icono
+                      </label>
+                      <select
+                        id={`inspect-ter-icon-${selectedTerrain.id}`}
+                        value={selectedTerrain.icon ?? 'none'}
+                        onChange={(e) => {
+                          const nextIcon = e.target.value as TerrainElementIcon;
+                          onUpdateTerrainAppearance(selectedTerrain.id, {
+                            icon: nextIcon === 'none' ? undefined : nextIcon,
+                          });
+                        }}
+                        className="min-h-8 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                      >
+                        {TERRAIN_ICON_KEYS.map((ic) => (
+                          <option key={ic} value={ic}>
+                            {TERRAIN_ELEMENT_ICON_LABELS[ic]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
               ) : null}
             </>
           )}

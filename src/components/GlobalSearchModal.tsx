@@ -8,7 +8,7 @@ import type {
   PlayerNoteDoc,
   SessionDoc,
 } from '../domain/schemas.ts';
-import { LORE_CATEGORY_LABELS } from '../domain/schemas.ts';
+import { LORE_CATEGORY_LABELS, TERRAIN_KIND_LABELS } from '../domain/schemas.ts';
 import { getTerrainOccupiedCells, isEntityHiddenByFog } from '../domain/tacticalGrid.ts';
 import { ModalDialog } from './ModalDialog.tsx';
 
@@ -151,11 +151,14 @@ export function GlobalSearchModal({
         ) {
           continue;
         }
+        if (terrain.kind === 'ground' && !terrain.name.trim() && !terrain.description.trim()) {
+          continue;
+        }
         all.push({
           id: `${enc.id}-${terrain.id}`,
           section: 'combat',
           kindLabel: `Terreno · ${enc.name}`,
-          title: terrain.name,
+          title: terrain.name.trim() || TERRAIN_KIND_LABELS[terrain.kind],
           snippet: hideDmSecrets
             ? terrain.description
             : `${terrain.description} ${terrain.dmNotes ?? ''}`.trim(),

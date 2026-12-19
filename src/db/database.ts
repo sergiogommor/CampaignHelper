@@ -943,6 +943,9 @@ export async function createEncounter(
     cellSizeFt?: number;
     mapTheme?: MapTheme;
     fogEnabled?: boolean;
+    parentEncounterId?: string;
+    parentTerrainId?: string;
+    isInterior?: boolean;
     visibility?: Visibility;
     dmNotes?: string;
   },
@@ -965,12 +968,61 @@ export async function createEncounter(
     terrain: [],
     waves: [],
     combatants: [],
+    parentEncounterId: input.parentEncounterId,
+    parentTerrainId: input.parentTerrainId,
+    isInterior: input.isInterior ?? false,
     visibility: input.visibility ?? 'public',
     dmNotes: input.dmNotes?.trim() || undefined,
     updatedAt: timestamp,
   };
   await targetDb.encounters.put(doc);
   return doc;
+}
+
+export async function createInteriorEncounter(
+  targetDb: ArcanaVaultDB,
+  params: {
+    parentEncounterId: string;
+    terrainId: string;
+    name?: string;
+    gridCols?: number;
+    gridRows?: number;
+    mapTheme?: MapTheme;
+  },
+): Promise<{ parent: EncounterDoc; interior: EncounterDoc } | undefined> {
+  const parent = await targetDb.encounters.get(params.parentEncounterId);
+  if (!parent) return undefined;
+  const terrainItem = parent.terrain.find((t) => t.id === params.terrainId);
+  if (!terrainItem) return undefined;
+
+  const interiorName =
+    params.name?.trim() ||
+    (terrainItem.name.trim() ? `Interior: ${terrainItem.name.trim()}` : 'Interior de edificio');
+
+  const interior = await createEncounter(targetDb, {
+    campaignId: parent.campaignId,
+    name: interiorName,
+    summary: `Cuadrícula interior vinculada a "${terrainItem.name.trim() || 'edificio'}" en "${parent.name}".`,
+    gridCols: params.gridCols ?? 10,
+    gridRows: params.gridRows ?? 8,
+    cellSizeFt: parent.cellSizeFt,
+    mapTheme: params.mapTheme ?? 'tavern',
+    fogEnabled: parent.fogEnabled,
+    parentEncounterId: parent.id,
+    parentTerrainId: terrainItem.id,
+    isInterior: true,
+    visibility: parent.visibility,
+  });
+
+  const updatedParent = await updateEncounter(targetDb, parent.id, {
+    terrain: parent.terrain.map((t) =>
+      t.id === terrainItem.id
+        ? { ...t, hasInterior: true, linkedEncounterId: interior.id }
+        : t,
+    ),
+  });
+  if (!updatedParent) return undefined;
+  return { parent: updatedParent, interior };
 }
 
 export async function updateEncounter(
@@ -1026,6 +1078,17 @@ export async function deleteEncounter(
   targetDb: ArcanaVaultDB,
   encounterId: string,
 ): Promise<void> {
+  const target = await targetDb.encounters.get(encounterId);
+  if (target) {
+    const children = await targetDb.encounters
+      .where('campaignId')
+      .equals(target.campaignId)
+      .filter((e) => e.parentEncounterId === encounterId)
+      .toArray();
+    for (const child of children) {
+      await deleteEncounter(targetDb, child.id);
+    }
+  }
   await targetDb.encounters.delete(encounterId);
 }
 
@@ -1081,6 +1144,8 @@ export async function importPartyToEncounter(
       gridX: pos.x,
       gridY: pos.y,
       cover: 'none',
+      tokenColor: ch.tokenColor,
+      tokenIcon: ch.kind === 'pc' ? ch.tokenIcon : undefined,
       attacks: (ch.weapons ?? []).map((w) => {
         const mod = abilityModifier(ch.abilities[w.abilityUsed]);
         return {
@@ -1265,6 +1330,7 @@ export async function deployEncounterWave(
         cover: 'none',
         attacks: structuredClone(m.attacks),
         waveId: wave.id,
+        tokenColor: m.tokenColor,
       };
 
       if (encounter.status === 'active') {
