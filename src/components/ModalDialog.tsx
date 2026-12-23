@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { X } from './icons.tsx';
 
 interface ModalDialogProps {
   open: boolean;
@@ -97,7 +97,7 @@ export function ModalDialog({
           type="button"
           onClick={() => dialogRef.current?.close()}
           aria-label="Cerrar ventana"
-          className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border border-subtle bg-elevated text-text-muted transition-colors hover:border-gold hover:text-text-primary"
+          className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-sm border border-subtle bg-elevated text-text-muted transition-colors hover:border-gold hover:text-text-primary"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

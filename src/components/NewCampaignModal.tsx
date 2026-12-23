@@ -68,7 +68,7 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
               if (error) setError(null);
             }}
             placeholder="Ej. Ecos de la Ciudad Sumergida"
-            className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-text-primary"
+            className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-text-primary"
           />
           {error ? (
             <p role="alert" className="mt-1 text-xs text-crimson">
@@ -86,7 +86,7 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
               id="camp-edition"
               value={systemEdition}
               onChange={(e) => setSystemEdition(e.target.value as SystemEdition)}
-              className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-text-primary"
+              className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-text-primary"
             >
               <option value="5e-2024">D&amp;D 5e (2024)</option>
               <option value="5e-2014">D&amp;D 5e (2014)</option>
@@ -102,15 +102,15 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
               type="text"
               value={inGameDate}
               onChange={(e) => setInGameDate(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-text-primary"
+              className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-text-primary"
             />
           </div>
         </div>
 
-        <fieldset className="rounded-xl border border-subtle bg-elevated/60 p-3">
+        <fieldset className="rounded-sm border border-subtle bg-elevated/60 p-3">
           <legend className="px-1 text-sm font-medium text-text-primary">Tu rol en este navegador</legend>
           <div className="mt-1 grid gap-2 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-subtle bg-surface p-2.5 text-sm">
+            <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-subtle bg-surface p-2.5 text-sm">
               <input
                 type="radio"
                 name="role"
@@ -123,7 +123,7 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
                 <span className="text-xs text-text-muted">Control total + exportación filtrada</span>
               </span>
             </label>
-            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-subtle bg-surface p-2.5 text-sm">
+            <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-subtle bg-surface p-2.5 text-sm">
               <input
                 type="radio"
                 name="role"
@@ -149,7 +149,7 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
               type="text"
               value={setting}
               onChange={(e) => setSetting(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-text-primary"
+              className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-text-primary"
             />
           </div>
           <div>
@@ -162,7 +162,7 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
               value={dmName}
               onChange={(e) => setDmName(e.target.value)}
               placeholder="Ej. Elena"
-              className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-text-primary"
+              className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-text-primary"
             />
           </div>
         </div>
@@ -177,7 +177,7 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
             value={synopsis}
             onChange={(e) => setSynopsis(e.target.value)}
             placeholder="Premisa inicial visible para todos los jugadores..."
-            className="w-full rounded-lg border border-subtle bg-canvas p-3 text-text-primary"
+            className="w-full rounded-sm border border-subtle bg-canvas p-3 text-text-primary"
           />
         </div>
 
@@ -185,13 +185,13 @@ export function NewCampaignModal({ open, onClose, onCreated }: NewCampaignModalP
           <button
             type="button"
             onClick={onClose}
-            className="min-h-10 rounded-lg border border-subtle bg-elevated px-4 text-sm font-medium text-text-muted hover:text-text-primary"
+            className="min-h-10 rounded-sm border border-subtle bg-elevated px-4 text-sm font-medium text-text-muted hover:text-text-primary"
           >
             Cancelar
           </button>
           <button
             type="submit"
-            className="min-h-10 rounded-lg bg-gold px-5 text-sm font-semibold text-[#11131a] hover:opacity-90"
+            className="min-h-10 rounded-sm bg-gold px-5 text-sm font-semibold text-white hover:opacity-90"
           >
             Crear campaña
           </button>

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,20 +6,26 @@ import {
   Copy,
   Dices,
   DoorOpen,
+  Download,
   Eye,
   EyeOff,
   Heart,
+  Image as ImageIcon,
   Layers,
   Lock,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
+  ScrollText,
   Search,
   Shield,
   Swords,
   Trash2,
+  Undo2,
+  Upload,
   Users,
-} from 'lucide-react';
+} from './icons.tsx';
 import {
   type CharacterDoc,
   type CombatantAttack,
@@ -78,18 +84,28 @@ import {
   advanceEncounterTurn,
   applyCombatantHpDelta,
   createEncounter,
+  createEncounterFloor,
   createId,
   createInteriorEncounter,
   db,
   deleteEncounter,
   deployEncounterWave,
   duplicateEncounter,
+  exportCombatLogToSession,
   importPartyToEncounter,
   rollCombatDice,
   startEncounterCombat,
   syncEncounterPcsToCharacters,
   updateEncounter,
 } from '../db/database.ts';
+import {
+  buildExportFilename,
+  downloadJsonFile,
+  exportGranularBundle,
+  importPortableBundle,
+  parseAndValidateBundle,
+} from '../sync/jsonSyncEngine.ts';
+import { resizeImageFileToDataUrl } from '../utils/imageUtils.ts';
 import { TacticalBattleGrid, type GridTool } from './TacticalBattleGrid.tsx';
 
 interface CombatViewProps {
@@ -102,7 +118,7 @@ interface CombatViewProps {
   onNotify: (msg: string) => void;
 }
 
-type SideTab = 'initiative' | 'waves' | 'terrain' | 'dice';
+type SideTab = 'initiative' | 'waves' | 'terrain' | 'dice' | 'log';
 
 const CONDITION_KEYS = Object.keys(CONDITION_LABELS) as Condition[];
 const QUICK_CONDITIONS: Condition[] = [
@@ -222,6 +238,84 @@ export function CombatView({
   const [terDesc, setTerDesc] = useState('');
   const [terDmNotes, setTerDmNotes] = useState('');
   const [terVis, setTerVis] = useState<Visibility>('public');
+
+  // Historial Deshacer/Rehacer, duración de condiciones, plantas y fondo battlemap
+  const [undoStack, setUndoStack] = useState<EncounterDoc[]>([]);
+  const [redoStack, setRedoStack] = useState<EncounterDoc[]>([]);
+  const [condDurationInput, setCondDurationInput] = useState<number>(0);
+  const [newFloorLabel, setNewFloorLabel] = useState<string>('');
+  const bgFileInputRef = useRef<HTMLInputElement>(null);
+  const prefabFileInputRef = useRef<HTMLInputElement>(null);
+
+  const pushUndoSnapshot = useCallback((snapshot: EncounterDoc) => {
+    setUndoStack((prev) => [...prev.slice(-24), structuredClone(snapshot)]);
+    setRedoStack([]);
+  }, []);
+
+  const updateEncounterWithUndo = useCallback(
+    async (
+      enc: EncounterDoc,
+      patch: Partial<Omit<EncounterDoc, 'id' | 'campaignId' | 'updatedAt'>>,
+    ) => {
+      pushUndoSnapshot(enc);
+      await updateEncounter(db, enc.id, patch);
+    },
+    [pushUndoSnapshot],
+  );
+
+  const handleUndo = useCallback(async () => {
+    if (!activeEncounter || undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((stack) => stack.slice(0, -1));
+    setRedoStack((stack) => [...stack.slice(-24), structuredClone(activeEncounter)]);
+    await db.encounters.put({ ...prev, updatedAt: new Date().toISOString() });
+    onNotify('Cambio deshecho.');
+  }, [activeEncounter, undoStack, onNotify]);
+
+  const handleRedo = useCallback(async () => {
+    if (!activeEncounter || redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((stack) => stack.slice(0, -1));
+    setUndoStack((stack) => [...stack.slice(-24), structuredClone(activeEncounter)]);
+    await db.encounters.put({ ...next, updatedAt: new Date().toISOString() });
+    onNotify('Cambio rehecho.');
+  }, [activeEncounter, redoStack, onNotify]);
+
+  // Atajos de teclado seguros para el DM (ignoran inputs, textareas y selects)
+  useEffect(() => {
+    if (!canEdit || !activeEncounter) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        void advanceEncounterTurn(db, activeEncounter.id, 1);
+      } else if (event.altKey && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        void advanceEncounterTurn(db, activeEncounter.id, -1);
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        if (undoStack.length > 0) {
+          event.preventDefault();
+          void handleUndo();
+        }
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        if (redoStack.length > 0) {
+          event.preventDefault();
+          void handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canEdit, activeEncounter, undoStack.length, redoStack.length, handleUndo, handleRedo]);
 
   const handleSelectTerrainKind = (nextKind: TerrainKind) => {
     setTerKind(nextKind);
@@ -733,16 +827,92 @@ export function CombatView({
     const nextConditions = has
       ? combatant.conditions.filter((c) => c !== cond)
       : [...combatant.conditions, cond];
+    const nextDurations: Partial<Record<Condition, number>> = {
+      ...(combatant.conditionDurations ?? {}),
+    };
+    if (has) {
+      delete nextDurations[cond];
+    } else if (condDurationInput > 0) {
+      nextDurations[cond] = condDurationInput;
+    }
     const nextCombatants = activeEncounter.combatants.map((c) =>
       c.id === combatant.id
         ? {
             ...c,
             conditions: nextConditions,
+            conditionDurations:
+              Object.keys(nextDurations).length > 0 ? nextDurations : undefined,
             isConcentrating: cond === 'concentrating' ? !has : c.isConcentrating,
           }
         : c,
     );
     await updateEncounter(db, activeEncounter.id, { combatants: nextCombatants });
+  };
+
+  const handleApplyAoeDamage = async (combatantIds: string[], damage: number) => {
+    if (!activeEncounter || !canEdit) return;
+    const concAlerts: string[] = [];
+    for (const id of combatantIds) {
+      const res = await applyCombatantHpDelta(db, activeEncounter.id, id, damage, 'damage');
+      if (res?.concentrationDc !== null && res?.concentrationDc !== undefined) {
+        const target = activeEncounter.combatants.find((c) => c.id === id);
+        if (target) {
+          concAlerts.push(`${target.name} (CD ${res.concentrationDc})`);
+        }
+      }
+    }
+    onNotify(
+      `Daño AoE (-${damage} PG) aplicado a ${combatantIds.length} objetivo(s).${
+        concAlerts.length > 0 ? ` Concentración: ${concAlerts.join(', ')}.` : ''
+      }`,
+    );
+  };
+
+  const handleUploadBackground = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeEncounter) return;
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, 1600, 0.78);
+      await updateEncounterWithUndo(activeEncounter, {
+        backgroundImageDataUrl: dataUrl,
+        backgroundOpacity: activeEncounter.backgroundOpacity ?? 0.65,
+      });
+      onNotify('Imagen de fondo del mapa cargada en IndexedDB.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudo cargar la imagen.');
+    }
+  };
+
+  const handleExportMapPrefab = async () => {
+    if (!activeEncounter) return;
+    const bundle = await exportGranularBundle(db, {
+      entityType: 'map_prefab',
+      entityId: activeEncounter.id,
+    });
+    const filename = buildExportFilename(activeEncounter.name, 'granular_export', 'prefab');
+    downloadJsonFile(filename, bundle);
+    onNotify(`Prefab exportado como "${filename}".`);
+  };
+
+  const handleImportMapPrefab = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const validation = parseAndValidateBundle(text);
+      if (!validation.ok) {
+        onNotify(validation.error);
+        return;
+      }
+      const res = await importPortableBundle(db, validation.bundle, {
+        targetCampaignId: campaignId,
+      });
+      onNotify(`Prefab/elemento importado: "${res.campaignTitle}".`);
+    } catch {
+      onNotify('Error al importar el prefab JSON.');
+    }
   };
 
   const handleAttackRoll = async (
@@ -815,7 +985,7 @@ export function CombatView({
           <button
             type="button"
             onClick={() => setShowNewForm((prev) => !prev)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gold px-4 text-sm font-semibold text-[#11131a] hover:opacity-90"
+            className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Nuevo Combate
@@ -827,7 +997,7 @@ export function CombatView({
       {showNewForm && canEdit ? (
         <form
           onSubmit={(e) => void handleCreateEncounter(e)}
-          className="space-y-3 rounded-2xl border border-gold/40 bg-surface p-4"
+          className="space-y-3 rounded-sm border border-gold/40 bg-surface p-4"
         >
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
@@ -841,7 +1011,7 @@ export function CombatView({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Ej. Cámara del Guardián, Emboscada en el bosque..."
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               />
             </div>
             <div>
@@ -852,7 +1022,7 @@ export function CombatView({
                 id="enc-new-vis"
                 value={newVis}
                 onChange={(e) => setNewVis(e.target.value as Visibility)}
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               >
                 <option value="public">Visible (al exportar a jugadores)</option>
                 <option value="dm_only">Oculto · Solo DM</option>
@@ -872,7 +1042,7 @@ export function CombatView({
                 max={40}
                 value={newCols}
                 onChange={(e) => setNewCols(Math.max(6, Math.min(40, Number(e.target.value) || 16)))}
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               />
             </div>
             <div>
@@ -886,7 +1056,7 @@ export function CombatView({
                 max={30}
                 value={newRows}
                 onChange={(e) => setNewRows(Math.max(6, Math.min(30, Number(e.target.value) || 12)))}
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               />
             </div>
             <div>
@@ -897,7 +1067,7 @@ export function CombatView({
                 id="enc-new-theme"
                 value={newTheme}
                 onChange={(e) => setNewTheme(e.target.value as MapTheme)}
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               >
                 {(Object.keys(MAP_THEME_LABELS) as MapTheme[]).map((t) => (
                   <option key={t} value={t}>
@@ -906,7 +1076,7 @@ export function CombatView({
                 ))}
               </select>
             </div>
-            <label className="flex cursor-pointer items-center gap-2 self-end rounded-lg border border-subtle bg-elevated px-3 py-2.5 text-xs">
+            <label className="flex cursor-pointer items-center gap-2 self-end rounded-sm border border-subtle bg-elevated px-3 py-2.5 text-xs">
               <input
                 type="checkbox"
                 checked={newFog}
@@ -927,7 +1097,7 @@ export function CombatView({
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
               placeholder="Condiciones de iluminación, objetivos o pistas..."
-              className="w-full rounded-lg border border-subtle bg-canvas p-2.5 text-sm"
+              className="w-full rounded-sm border border-subtle bg-canvas p-2.5 text-sm"
             />
           </div>
 
@@ -935,13 +1105,13 @@ export function CombatView({
             <button
               type="button"
               onClick={() => setShowNewForm(false)}
-              className="min-h-9 rounded-lg border border-subtle px-3 text-xs text-text-muted"
+              className="min-h-9 rounded-sm border border-subtle px-3 text-xs text-text-muted"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="min-h-9 rounded-lg bg-gold px-4 text-xs font-semibold text-[#11131a]"
+              className="min-h-9 rounded-sm bg-gold px-4 text-xs font-semibold text-white"
             >
               Crear Combate
             </button>
@@ -951,7 +1121,7 @@ export function CombatView({
 
       {/* Selector de combates preparados */}
       {visibleEncounters.length === 0 ? (
-        <div className="rounded-2xl border border-subtle bg-surface p-8 text-center">
+        <div className="rounded-sm border border-subtle bg-surface p-8 text-center">
           <Swords className="mx-auto h-8 w-8 text-gold" aria-hidden="true" />
           <p className="mt-3 text-sm text-text-muted">
             {canEdit
@@ -979,7 +1149,7 @@ export function CombatView({
                       setSelectedCombatantId(null);
                       setSelectedTerrainId(null);
                     }}
-                    className={`inline-flex min-h-9 items-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors ${
+                    className={`inline-flex min-h-9 items-center gap-2 rounded-sm border px-3 text-xs font-medium transition-colors ${
                       selected
                         ? 'border-gold bg-gold/15 text-gold'
                         : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
@@ -1003,52 +1173,112 @@ export function CombatView({
               })}
           </div>
 
-          {/* Barra de navegación si estamos dentro del interior de un edificio */}
+          {/* Barra de navegación si estamos dentro del interior de un edificio (multi-planta) */}
           {activeEncounter.isInterior && activeEncounter.parentEncounterId ? (
             (() => {
               const parentEnc = visibleEncounters.find(
                 (e) => e.id === activeEncounter.parentEncounterId,
               );
+              const siblingFloors = visibleEncounters.filter(
+                (e) =>
+                  e.isInterior &&
+                  e.parentEncounterId === activeEncounter.parentEncounterId &&
+                  e.parentTerrainId === activeEncounter.parentTerrainId,
+              );
               return (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-500/10 px-3.5 py-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200">
-                      <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                      Mapa Interior
-                    </span>
-                    {parentEnc ? (
-                      <span className="text-text-muted">
-                        Dentro de <strong className="text-text-primary">{parentEnc.name}</strong>
+                <div className="space-y-2 rounded-sm border border-amber-400/50 bg-amber-500/10 px-3.5 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200">
+                        <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        Mapa Interior{activeEncounter.floorLabel ? ` · ${activeEncounter.floorLabel}` : ''}
                       </span>
+                      {parentEnc ? (
+                        <span className="text-text-muted">
+                          Dentro de <strong className="text-text-primary">{parentEnc.name}</strong>
+                        </span>
+                      ) : null}
+                    </div>
+                    {parentEnc ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedEncId(parentEnc.id);
+                          handleChangeTool('select');
+                        }}
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-sm border border-gold/50 bg-surface px-3 text-xs font-semibold text-gold hover:bg-gold/15"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        Volver al mapa exterior: {parentEnc.name}
+                      </button>
                     ) : null}
                   </div>
-                  {parentEnc ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedEncId(parentEnc.id);
-                        handleChangeTool('select');
-                      }}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-gold/50 bg-surface px-3 text-xs font-semibold text-gold hover:bg-gold/15"
-                    >
-                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                      Volver al mapa exterior: {parentEnc.name}
-                    </button>
-                  ) : null}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {siblingFloors.map((fl) => (
+                      <button
+                        key={fl.id}
+                        type="button"
+                        aria-pressed={fl.id === activeEncounter.id}
+                        onClick={() => {
+                          setSelectedEncId(fl.id);
+                          handleChangeTool('select');
+                        }}
+                        className={`min-h-7 rounded-sm border px-2 text-[11px] font-medium ${
+                          fl.id === activeEncounter.id
+                            ? 'border-gold bg-gold/20 text-gold'
+                            : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
+                        }`}
+                      >
+                        {fl.floorLabel ?? 'Planta base'}
+                      </button>
+                    ))}
+                    {canEdit ? (
+                      <div className="flex items-center gap-1">
+                        <label htmlFor="new-floor-label" className="visually-hidden">Nombre nueva planta</label>
+                        <input
+                          id="new-floor-label"
+                          type="text"
+                          value={newFloorLabel}
+                          onChange={(e) => setNewFloorLabel(e.target.value)}
+                          placeholder="Planta alta / Sótano"
+                          className="min-h-7 w-32 rounded border border-subtle bg-canvas px-2 text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void createEncounterFloor(
+                              db,
+                              activeEncounter.id,
+                              newFloorLabel.trim() || `Planta ${siblingFloors.length + 1}`,
+                            ).then((floor) => {
+                              if (floor) {
+                                setNewFloorLabel('');
+                                setSelectedEncId(floor.id);
+                                onNotify(`Nueva planta "${floor.floorLabel}" creada.`);
+                              }
+                            });
+                          }}
+                          className="min-h-7 rounded border border-amber-400/50 bg-amber-500/20 px-2 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                        >
+                          + Planta
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               );
             })()
           ) : null}
 
           {/* Barra de control del combate activo */}
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-subtle bg-surface p-4">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-subtle bg-surface p-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-xl font-bold text-text-primary">
                   {activeEncounter.name}
                 </h2>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  className={`rounded-sm px-2.5 py-0.5 text-xs font-semibold ${
                     activeEncounter.status === 'active'
                       ? 'bg-crimson/20 text-crimson'
                       : activeEncounter.status === 'resolved'
@@ -1060,7 +1290,7 @@ export function CombatView({
                 </span>
                 {difficultyEval && canEdit ? (
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                    className={`rounded-sm border px-2.5 py-0.5 text-xs font-medium ${
                       difficultyEval.active.tone === 'crimson'
                         ? 'border-crimson/40 bg-crimson/10 text-crimson'
                         : difficultyEval.active.tone === 'gold'
@@ -1094,7 +1324,7 @@ export function CombatView({
                       onNotify('Personajes del grupo añadidos al combate.'),
                     )
                   }
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
                 >
                   <Users className="h-3.5 w-3.5" aria-hidden="true" />
                   Cargar PJ
@@ -1106,7 +1336,7 @@ export function CombatView({
                       onNotify(`PG y condiciones guardados en ${n} ficha(s) de personaje.`),
                     )
                   }
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-2.5 text-xs text-emerald hover:bg-emerald/20"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-emerald/40 bg-emerald/10 px-2.5 text-xs text-emerald hover:bg-emerald/20"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Guardar PG en fichas
@@ -1115,7 +1345,7 @@ export function CombatView({
                   aria-label="Modo de iniciativa 2024"
                   value={initStrategy}
                   onChange={(e) => setInitStrategy(e.target.value as InitiativeStrategy)}
-                  className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 text-xs"
                 >
                   <option value="grouped">Inic. agrupada (2024)</option>
                   <option value="individual">Inic. individual</option>
@@ -1128,7 +1358,7 @@ export function CombatView({
                       onNotify('¡Combate iniciado! Iniciativa ordenada.'),
                     )
                   }
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a]"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-sm bg-gold px-3 text-xs font-semibold text-white"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   Iniciar / Retirar Inic.
@@ -1137,14 +1367,14 @@ export function CombatView({
                   type="button"
                   aria-label="Turno anterior"
                   onClick={() => void advanceEncounterTurn(db, activeEncounter.id, -1)}
-                  className="inline-flex min-h-9 items-center rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                  className="inline-flex min-h-9 items-center rounded-sm border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => void advanceEncounterTurn(db, activeEncounter.id, 1)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gold/50 bg-gold/15 px-3 text-xs font-semibold text-gold hover:bg-gold/25"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-sm border border-gold/50 bg-gold/15 px-3 text-xs font-semibold text-gold hover:bg-gold/25"
                 >
                   Siguiente turno
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1157,7 +1387,7 @@ export function CombatView({
                       visibility: activeEncounter.visibility === 'public' ? 'dm_only' : 'public',
                     })
                   }
-                  className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium ${
+                  className={`inline-flex min-h-9 items-center gap-1 rounded-sm px-2.5 text-xs font-medium ${
                     activeEncounter.visibility === 'dm_only'
                       ? 'bg-crimson/20 text-crimson'
                       : 'bg-emerald/15 text-emerald'
@@ -1172,6 +1402,24 @@ export function CombatView({
                 </button>
                 <button
                   type="button"
+                  aria-label="Deshacer último cambio (Ctrl+Z)"
+                  disabled={undoStack.length === 0}
+                  onClick={() => void handleUndo()}
+                  className="inline-flex min-h-9 items-center rounded-sm border border-subtle bg-elevated px-2 text-xs hover:border-gold disabled:opacity-40"
+                >
+                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Rehacer cambio (Ctrl+Y)"
+                  disabled={redoStack.length === 0}
+                  onClick={() => void handleRedo()}
+                  className="inline-flex min-h-9 items-center rounded-sm border border-subtle bg-elevated px-2 text-xs hover:border-gold disabled:opacity-40"
+                >
+                  <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
                   aria-label="Duplicar combate"
                   onClick={() =>
                     void duplicateEncounter(db, activeEncounter.id).then((copy) => {
@@ -1179,7 +1427,7 @@ export function CombatView({
                       onNotify(`Combate duplicado: "${copy.name}".`);
                     })
                   }
-                  className="inline-flex min-h-9 items-center rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                  className="inline-flex min-h-9 items-center rounded-sm border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1192,7 +1440,7 @@ export function CombatView({
                       setSelectedEncId(null);
                     }
                   }}
-                  className="inline-flex min-h-9 items-center rounded-lg border border-crimson/40 bg-crimson/10 px-2.5 text-xs text-crimson"
+                  className="inline-flex min-h-9 items-center rounded-sm border border-crimson/40 bg-crimson/10 px-2.5 text-xs text-crimson"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1204,7 +1452,7 @@ export function CombatView({
           {concAlert ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-arcane bg-arcane/15 px-4 py-2.5 text-sm text-arcane"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-arcane bg-arcane/15 px-4 py-2.5 text-sm text-arcane"
             >
               <span>
                 <strong>¡Tirada de Concentración!</strong> {concAlert.name} debe superar salvación de Constitución <strong>CD {concAlert.dc}</strong>.
@@ -1241,10 +1489,16 @@ export function CombatView({
                 }
                 onPlaceMonsterAt={(x, y) => void handlePlaceMonsterAt(x, y)}
                 onCancelPendingMonster={() => handleChangeTool('select')}
-                onMoveCombatant={(id, x, y) => void handleMoveCombatant(id, x, y)}
-                onPlaceTerrainAt={(x, y) => void handlePlaceTerrainAt(x, y)}
+                onMoveCombatant={(id, x, y) => {
+                  pushUndoSnapshot(activeEncounter);
+                  void handleMoveCombatant(id, x, y);
+                }}
+                onPlaceTerrainAt={(x, y) => {
+                  pushUndoSnapshot(activeEncounter);
+                  void handlePlaceTerrainAt(x, y);
+                }}
                 onUpdateFogCells={(nextCells, nextEnabled) =>
-                  void updateEncounter(db, activeEncounter.id, {
+                  void updateEncounterWithUndo(activeEncounter, {
                     fogCells: nextCells,
                     ...(nextEnabled !== undefined ? { fogEnabled: nextEnabled } : {}),
                   })
@@ -1254,10 +1508,11 @@ export function CombatView({
                   if (target?.linkedEncounterId) {
                     void deleteEncounter(db, target.linkedEncounterId);
                   }
-                  void updateEncounter(db, activeEncounter.id, {
+                  void updateEncounterWithUndo(activeEncounter, {
                     terrain: activeEncounter.terrain.filter((t) => t.id !== terId),
                   });
                 }}
+                onApplyAoeDamage={(ids, dmg) => void handleApplyAoeDamage(ids, dmg)}
                 onToggleTerrainVisibility={(terId) =>
                   void updateEncounter(db, activeEncounter.id, {
                     terrain: activeEncounter.terrain.map((t) =>
@@ -1292,7 +1547,7 @@ export function CombatView({
             </div>
 
             {/* Panel lateral con pestañas */}
-            <aside className="flex flex-col rounded-2xl border border-subtle bg-surface p-4 xl:col-span-5">
+            <aside className="flex flex-col rounded-sm border border-subtle bg-surface p-4 xl:col-span-5">
               <div role="tablist" aria-label="Paneles de combate" className="mb-3 flex flex-wrap gap-1.5 border-b border-subtle pb-2.5">
                 {(
                   [
@@ -1300,6 +1555,7 @@ export function CombatView({
                     { id: 'waves' as const, label: `Monstruos y Oleadas (${activeEncounter.waves.filter((w) => !w.deployed).length})`, icon: Layers, dmOnly: true },
                     { id: 'terrain' as const, label: 'Terreno y Formas', icon: Box, dmOnly: true },
                     { id: 'dice' as const, label: 'Dados', icon: Dices, dmOnly: false },
+                    { id: 'log' as const, label: `Registro (${(activeEncounter.combatLog ?? []).length})`, icon: ScrollText, dmOnly: true },
                   ]
                 )
                   .filter((t) => !t.dmOnly || canEdit)
@@ -1312,7 +1568,7 @@ export function CombatView({
                         role="tab"
                         aria-selected={sideTab === tab.id}
                         onClick={() => handleChangeSideTab(tab.id)}
-                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-sm border px-2.5 text-xs font-semibold ${
                           sideTab === tab.id
                             ? 'border-gold bg-elevated text-gold'
                             : 'border-transparent text-text-muted hover:text-text-primary'
@@ -1328,7 +1584,7 @@ export function CombatView({
               {sideTab === 'initiative' ? (
                 <div className="space-y-3">
                   {canEdit ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated/60 px-2.5 py-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 rounded-sm border border-subtle bg-elevated/60 px-2.5 py-1.5 text-xs">
                       <label htmlFor="combat-hp-delta" className="text-text-muted">
                         Cantidad PG rápida:
                       </label>
@@ -1357,7 +1613,7 @@ export function CombatView({
                         return (
                           <li
                             key={c.id}
-                            className={`rounded-xl border p-3 text-xs transition-colors ${
+                            className={`rounded-sm border p-3 text-xs transition-colors ${
                               isTurn
                                 ? 'border-gold bg-gold/10'
                                 : selectedCombatantId === c.id
@@ -1464,9 +1720,9 @@ export function CombatView({
                                   </div>
                                 ) : null}
                               </div>
-                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-canvas">
                                 <div
-                                  className={`h-full rounded-full ${
+                                  className={`h-full rounded-sm ${
                                     bloodied ? 'bg-amber-400' : 'bg-emerald'
                                   }`}
                                   style={{ width: `${Math.max(0, Math.min(100, hpPct))}%` }}
@@ -1613,7 +1869,7 @@ export function CombatView({
                                                   });
                                                 }
                                               }}
-                                              className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-[10px] font-bold transition-colors ${
+                                              className={`inline-flex h-7 w-7 items-center justify-center rounded-sm border text-[10px] font-bold transition-colors ${
                                                 activeIcon
                                                   ? 'border-gold bg-gold/20 text-gold'
                                                   : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
@@ -1674,6 +1930,20 @@ export function CombatView({
                                     </select>
                                   </div>
 
+                                  <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                                    <label htmlFor={`cond-dur-${c.id}`} className="text-text-muted">
+                                      Duración al añadir (rondas, 0 = sin límite):
+                                    </label>
+                                    <input
+                                      id={`cond-dur-${c.id}`}
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      value={condDurationInput}
+                                      onChange={(e) => setCondDurationInput(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                                      className="min-h-6 w-12 rounded border border-subtle bg-canvas text-center font-mono"
+                                    />
+                                  </div>
                                   <div className="flex flex-wrap gap-1">
                                     {QUICK_CONDITIONS.concat(
                                       CONDITION_KEYS.filter(
@@ -1681,19 +1951,21 @@ export function CombatView({
                                       ),
                                     ).map((cond) => {
                                       const on = c.conditions.includes(cond);
+                                      const rem = c.conditionDurations?.[cond];
                                       return (
                                         <button
                                           key={cond}
                                           type="button"
                                           aria-pressed={on}
                                           onClick={() => void handleToggleCondition(c, cond)}
-                                          className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                          className={`rounded-sm border px-2 py-0.5 text-[10px] ${
                                             on
                                               ? 'border-crimson bg-crimson/20 text-crimson'
                                               : 'border-subtle bg-surface text-text-muted'
                                           }`}
                                         >
                                           {CONDITION_LABELS[cond]}
+                                          {on && rem ? ` (${rem}r)` : ''}
                                         </button>
                                       );
                                     })}
@@ -1701,7 +1973,7 @@ export function CombatView({
                                       type="button"
                                       aria-pressed={c.isConcentrating}
                                       onClick={() => void handleToggleCondition(c, 'concentrating')}
-                                      className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                      className={`rounded-sm border px-2 py-0.5 text-[10px] ${
                                         c.isConcentrating
                                           ? 'border-arcane bg-arcane/20 text-arcane'
                                           : 'border-subtle bg-surface text-text-muted'
@@ -1768,7 +2040,7 @@ export function CombatView({
                         {activeEncounter.waves.map((wave) => (
                           <li
                             key={wave.id}
-                            className={`rounded-xl border p-2.5 ${
+                            className={`rounded-sm border p-2.5 ${
                               wave.deployed
                                 ? 'border-emerald/40 bg-emerald/5'
                                 : 'border-arcane/40 bg-arcane/5'
@@ -1805,7 +2077,7 @@ export function CombatView({
                                         }
                                       })
                                     }
-                                    className="rounded-lg bg-arcane px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+                                    className="rounded-sm bg-arcane px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
                                   >
                                     Desplegar
                                   </button>
@@ -1868,11 +2140,11 @@ export function CombatView({
                         placeholder="Nombre oleada (ej. Refuerzos)"
                         value={newWaveName}
                         onChange={(e) => setNewWaveName(e.target.value)}
-                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-2"
+                        className="min-h-8 rounded-sm border border-subtle bg-canvas px-2 text-xs sm:col-span-2"
                       />
                       <button
                         type="submit"
-                        className="min-h-8 rounded-lg border border-arcane/50 bg-arcane/15 px-2 font-semibold text-arcane"
+                        className="min-h-8 rounded-sm border border-arcane/50 bg-arcane/15 px-2 font-semibold text-arcane"
                       >
                         + Oleada
                       </button>
@@ -1881,7 +2153,7 @@ export function CombatView({
                         placeholder="Disparador (ej. Ronda 3 o alarma)"
                         value={newWaveTrigger}
                         onChange={(e) => setNewWaveTrigger(e.target.value)}
-                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-3"
+                        className="min-h-8 rounded-sm border border-subtle bg-canvas px-2 text-xs sm:col-span-3"
                       />
                     </form>
                   </div>
@@ -1899,7 +2171,7 @@ export function CombatView({
                           value={monsterQuery}
                           onChange={(e) => setMonsterQuery(e.target.value)}
                           placeholder="Buscar (Goblin, Dragón, VD 1...)"
-                          className="min-h-8 w-full rounded-lg border border-subtle bg-canvas pl-7 pr-2 text-xs"
+                          className="min-h-8 w-full rounded-sm border border-subtle bg-canvas pl-7 pr-2 text-xs"
                         />
                       </div>
                       <input
@@ -1909,14 +2181,14 @@ export function CombatView({
                         aria-label="Cantidad a añadir"
                         value={monsterQty}
                         onChange={(e) => setMonsterQty(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-center font-mono text-xs"
+                        className="min-h-8 rounded-sm border border-subtle bg-canvas px-2 text-center font-mono text-xs"
                       />
                     </div>
                     <select
                       aria-label="Destino al añadir monstruos"
                       value={spawnTarget}
                       onChange={(e) => setSpawnTarget(e.target.value)}
-                      className="min-h-8 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                      className="min-h-8 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                     >
                       <option value="board">Añadir directamente al tablero actual</option>
                       {activeEncounter.waves
@@ -1928,7 +2200,7 @@ export function CombatView({
                         ))}
                     </select>
 
-                    <div className="rounded-lg border border-subtle bg-elevated/40 p-2">
+                    <div className="rounded-sm border border-subtle bg-elevated/40 p-2">
                       <ColorSwatchPicker
                         id="monster-token-color"
                         label="Color de ficha para nuevos enemigos"
@@ -1941,7 +2213,7 @@ export function CombatView({
                       {filteredMonsters.map((m) => (
                         <li
                           key={m.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated/50 px-2.5 py-1.5"
+                          className="flex items-center justify-between gap-2 rounded-sm border border-subtle bg-elevated/50 px-2.5 py-1.5"
                         >
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-text-primary">
@@ -1978,7 +2250,7 @@ export function CombatView({
                             <button
                               type="button"
                               onClick={() => void handleAddMonster(m)}
-                              className="rounded bg-gold px-2 py-1 text-[10px] font-bold text-[#11131a]"
+                              className="rounded bg-gold px-2 py-1 text-[10px] font-bold text-white"
                             >
                               +{monsterQty}
                             </button>
@@ -1989,7 +2261,7 @@ export function CombatView({
                   </div>
 
                   {/* Monstruo personalizado */}
-                  <details className="rounded-xl border border-subtle bg-canvas/50 p-2.5">
+                  <details className="rounded-sm border border-subtle bg-canvas/50 p-2.5">
                     <summary className="cursor-pointer font-semibold text-text-primary">
                       + Crear monstruo personalizado
                     </summary>
@@ -2014,7 +2286,7 @@ export function CombatView({
                       <input type="text" placeholder="Ataque" value={customMonAtkName} onChange={(e) => setCustomMonAtkName(e.target.value)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
                       <input type="text" placeholder="Daño (ej 2d6)" value={customMonAtkDmg} onChange={(e) => setCustomMonAtkDmg(e.target.value)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
                       <input type="number" placeholder="Bono atq." value={customMonAtkBonus} onChange={(e) => setCustomMonAtkBonus(Number(e.target.value) || 0)} className="min-h-8 rounded border border-subtle bg-surface px-2 text-xs" />
-                      <button type="submit" className="min-h-8 rounded bg-gold px-2 font-semibold text-[#11131a]">
+                      <button type="submit" className="min-h-8 rounded bg-gold px-2 font-semibold text-white">
                         Añadir
                       </button>
                     </form>
@@ -2022,14 +2294,99 @@ export function CombatView({
                 </div>
               ) : sideTab === 'terrain' && canEdit ? (
                 <div className="space-y-3 text-xs">
-                  <p className="rounded-lg border border-gold/40 bg-gold/10 p-2.5 text-text-primary">
+                  <p className="rounded-sm border border-gold/40 bg-gold/10 p-2.5 text-text-primary">
                     Configura la forma y la descripción del obstáculo u objeto, luego <strong>haz clic en cualquier casilla del mapa</strong> para colocarlo.
                   </p>
+
+                  {/* Fondo Battlemap personalizado y Prefabs portátiles */}
+                  <details className="rounded-sm border border-subtle bg-elevated/40 p-2.5">
+                    <summary className="cursor-pointer font-semibold text-text-primary">
+                      Imagen de fondo (Battlemap) y Prefabs JSON
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <input
+                        ref={bgFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handleUploadBackground(e)}
+                        className="visually-hidden"
+                      />
+                      <input
+                        ref={prefabFileInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => void handleImportMapPrefab(e)}
+                        className="visually-hidden"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => bgFileInputRef.current?.click()}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-gold/50 bg-gold/15 px-2.5 text-[11px] font-semibold text-gold"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                          Subir battlemap
+                        </button>
+                        {activeEncounter.backgroundImageDataUrl ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateEncounterWithUndo(activeEncounter, {
+                                backgroundImageDataUrl: undefined,
+                              })
+                            }
+                            className="min-h-8 rounded-sm border border-crimson/40 px-2.5 text-[11px] text-crimson"
+                          >
+                            Quitar fondo
+                          </button>
+                        ) : null}
+                      </div>
+                      {activeEncounter.backgroundImageDataUrl ? (
+                        <div className="flex items-center gap-2">
+                          <label htmlFor="bg-opacity-range" className="text-[11px] text-text-muted">
+                            Opacidad ({Math.round((activeEncounter.backgroundOpacity ?? 0.65) * 100)}%)
+                          </label>
+                          <input
+                            id="bg-opacity-range"
+                            type="range"
+                            min={0.1}
+                            max={1}
+                            step={0.05}
+                            value={activeEncounter.backgroundOpacity ?? 0.65}
+                            onChange={(e) =>
+                              void updateEncounter(db, activeEncounter.id, {
+                                backgroundOpacity: Number(e.target.value),
+                              })
+                            }
+                            className="flex-1"
+                          />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-wrap gap-1.5 border-t border-subtle pt-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleExportMapPrefab()}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-subtle bg-surface px-2.5 text-[11px] hover:border-gold"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          Exportar Prefab JSON
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => prefabFileInputRef.current?.click()}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-subtle bg-surface px-2.5 text-[11px] hover:border-gold"
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          Importar Prefab JSON
+                        </button>
+                      </div>
+                    </div>
+                  </details>
 
                   {/* Presets de elementos de interior (1 clic) */}
                   <details
                     open={activeEncounter.isInterior}
-                    className="rounded-xl border border-amber-400/35 bg-amber-500/5 p-2.5"
+                    className="rounded-sm border border-amber-400/35 bg-amber-500/5 p-2.5"
                   >
                     <summary className="cursor-pointer font-semibold text-amber-200">
                       Elementos de interior ({INTERIOR_ELEMENT_PRESETS.length} plantillas rápidas)
@@ -2040,14 +2397,14 @@ export function CombatView({
                           <button
                             type="button"
                             onClick={() => void fillInteriorBaseFloor('wood')}
-                            className="min-h-7 rounded-lg border border-amber-500/40 bg-amber-900/40 px-2.5 text-[11px] font-medium text-amber-100 hover:bg-amber-900/60"
+                            className="min-h-7 rounded-sm border border-amber-500/40 bg-amber-900/40 px-2.5 text-[11px] font-medium text-amber-100 hover:bg-amber-900/60"
                           >
                             Rellenar suelo de madera
                           </button>
                           <button
                             type="button"
                             onClick={() => void fillInteriorBaseFloor('stone')}
-                            className="min-h-7 rounded-lg border border-slate-400/40 bg-slate-700/50 px-2.5 text-[11px] font-medium text-slate-100 hover:bg-slate-700/70"
+                            className="min-h-7 rounded-sm border border-slate-400/40 bg-slate-700/50 px-2.5 text-[11px] font-medium text-slate-100 hover:bg-slate-700/70"
                           >
                             Rellenar suelo de piedra
                           </button>
@@ -2065,7 +2422,7 @@ export function CombatView({
                               type="button"
                               aria-pressed={isSelectedPreset}
                               onClick={() => applyInteriorPreset(preset)}
-                              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium transition-colors ${
+                              className={`flex items-center gap-1.5 rounded-sm border px-2 py-1.5 text-left text-[11px] font-medium transition-colors ${
                                 isSelectedPreset
                                   ? 'border-gold bg-gold/20 text-gold'
                                   : 'border-subtle bg-surface text-text-primary hover:border-gold/60'
@@ -2100,7 +2457,7 @@ export function CombatView({
                             type="button"
                             aria-pressed={active}
                             onClick={() => handleSelectTerrainKind(k)}
-                            className={`min-h-8 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                            className={`min-h-8 rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
                               active
                                 ? 'border-gold bg-gold/20 text-gold'
                                 : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
@@ -2123,7 +2480,7 @@ export function CombatView({
                       value={terName}
                       onChange={(e) => setTerName(e.target.value)}
                       placeholder="Vacío = sin texto (ej. hierba, adoquín, suelo)"
-                      className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2.5"
+                      className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2.5"
                     />
                   </div>
 
@@ -2132,7 +2489,7 @@ export function CombatView({
                       <label htmlFor="ter-shape" className="mb-1 block font-medium">
                         Forma
                       </label>
-                      <select id="ter-shape" value={terShape} onChange={(e) => setTerShape(e.target.value as TerrainShape)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                      <select id="ter-shape" value={terShape} onChange={(e) => setTerShape(e.target.value as TerrainShape)} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2">
                         {(Object.keys(TERRAIN_SHAPE_LABELS) as TerrainShape[]).map((s) => (
                           <option key={s} value={s}>{TERRAIN_SHAPE_LABELS[s]}</option>
                         ))}
@@ -2146,7 +2503,7 @@ export function CombatView({
                         id="ter-icon"
                         value={terIcon}
                         onChange={(e) => setTerIcon(e.target.value as TerrainElementIcon)}
-                        className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2"
+                        className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2"
                       >
                         {TERRAIN_ICON_KEYS.map((ic) => (
                           <option key={ic} value={ic}>{TERRAIN_ELEMENT_ICON_LABELS[ic]}</option>
@@ -2159,27 +2516,27 @@ export function CombatView({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label htmlFor="ter-w" className="mb-1 block font-medium">Ancho (casillas)</label>
-                        <input id="ter-w" type="number" min={1} max={15} value={terWidth} onChange={(e) => setTerWidth(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                        <input id="ter-w" type="number" min={1} max={15} value={terWidth} onChange={(e) => setTerWidth(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2" />
                       </div>
                       <div>
                         <label htmlFor="ter-h" className="mb-1 block font-medium">Alto (casillas)</label>
-                        <input id="ter-h" type="number" min={1} max={15} value={terHeight} onChange={(e) => setTerHeight(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                        <input id="ter-h" type="number" min={1} max={15} value={terHeight} onChange={(e) => setTerHeight(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2" />
                       </div>
                     </div>
                   ) : terShape === 'circle' ? (
                     <div>
                       <label htmlFor="ter-r" className="mb-1 block font-medium">Radio (casillas)</label>
-                      <input id="ter-r" type="number" min={1} max={8} value={terRadius} onChange={(e) => setTerRadius(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                      <input id="ter-r" type="number" min={1} max={8} value={terRadius} onChange={(e) => setTerRadius(Math.max(1, Number(e.target.value) || 1))} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2" />
                     </div>
                   ) : terShape === 'line' || terShape === 'cone' ? (
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label htmlFor="ter-len" className="mb-1 block font-medium">Longitud (casillas)</label>
-                        <input id="ter-len" type="number" min={2} max={16} value={terLength} onChange={(e) => setTerLength(Math.max(2, Number(e.target.value) || 3))} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2" />
+                        <input id="ter-len" type="number" min={2} max={16} value={terLength} onChange={(e) => setTerLength(Math.max(2, Number(e.target.value) || 3))} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2" />
                       </div>
                       <div>
                         <label htmlFor="ter-dir" className="mb-1 block font-medium">Dirección</label>
-                        <select id="ter-dir" value={terDirection} onChange={(e) => setTerDirection(e.target.value as TerrainDirection)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                        <select id="ter-dir" value={terDirection} onChange={(e) => setTerDirection(e.target.value as TerrainDirection)} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2">
                           {(Object.keys(TERRAIN_DIRECTION_LABELS) as TerrainDirection[]).map((d) => (
                             <option key={d} value={d}>{TERRAIN_DIRECTION_LABELS[d]}</option>
                           ))}
@@ -2191,7 +2548,7 @@ export function CombatView({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label htmlFor="ter-cover" className="mb-1 block font-medium">Cobertura</label>
-                      <select id="ter-cover" value={terCover} onChange={(e) => setTerCover(e.target.value as CoverLevel)} className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2">
+                      <select id="ter-cover" value={terCover} onChange={(e) => setTerCover(e.target.value as CoverLevel)} className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2">
                         {(Object.keys(COVER_LEVEL_LABELS) as CoverLevel[]).map((cv) => (
                           <option key={cv} value={cv}>{COVER_LEVEL_LABELS[cv]}</option>
                         ))}
@@ -2207,7 +2564,7 @@ export function CombatView({
                           setTerTone(nextTone);
                           setTerCustomColor(DEFAULT_TERRAIN_TONE_HEX[nextTone]);
                         }}
-                        className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2"
+                        className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2"
                       >
                         <option value="stone">Piedra</option>
                         <option value="wood">Madera</option>
@@ -2219,7 +2576,7 @@ export function CombatView({
                     </div>
                   </div>
 
-                  <div className="space-y-2 rounded-xl border border-subtle bg-elevated/40 p-2.5">
+                  <div className="space-y-2 rounded-sm border border-subtle bg-elevated/40 p-2.5">
                     <ColorSwatchPicker
                       id="ter-custom-color"
                       label="Color del obstáculo / terreno"
@@ -2239,7 +2596,7 @@ export function CombatView({
                               type="button"
                               aria-pressed={selected}
                               onClick={() => setTerTexture(tex)}
-                              className={`flex flex-col items-center gap-1 rounded-lg border p-1 transition-colors ${
+                              className={`flex flex-col items-center gap-1 rounded-sm border p-1 transition-colors ${
                                 selected
                                   ? 'border-gold bg-gold/15 ring-1 ring-gold'
                                   : 'border-subtle bg-surface hover:border-text-muted'
@@ -2276,7 +2633,7 @@ export function CombatView({
                   </div>
 
                   {terKind !== 'ground' ? (
-                    <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5">
+                    <div className="space-y-2 rounded-sm border border-amber-400/35 bg-amber-500/10 p-2.5">
                       <label className="flex cursor-pointer items-center gap-2 font-medium text-amber-200">
                         <input
                           type="checkbox"
@@ -2336,7 +2693,7 @@ export function CombatView({
                       value={terDesc}
                       onChange={(e) => setTerDesc(e.target.value)}
                       placeholder="Describe qué ven los jugadores, cómo pueden interactuar o qué pista oculta..."
-                      className="w-full rounded-lg border border-subtle bg-canvas p-2 text-xs"
+                      className="w-full rounded-sm border border-subtle bg-canvas p-2 text-xs"
                     />
                   </div>
 
@@ -2350,17 +2707,17 @@ export function CombatView({
                       value={terDmNotes}
                       onChange={(e) => setTerDmNotes(e.target.value)}
                       placeholder="Ej. Trampa CD 14, botón secreto bajo la base..."
-                      className="w-full rounded-lg border border-crimson/40 bg-canvas p-2 text-xs"
+                      className="w-full rounded-sm border border-crimson/40 bg-canvas p-2 text-xs"
                     />
                   </div>
 
                   <button
                     type="button"
                     onClick={() => handleChangeTool('place_terrain')}
-                    className={`min-h-9 w-full rounded-lg font-semibold ${
+                    className={`min-h-9 w-full rounded-sm font-semibold ${
                       activeTool === 'place_terrain'
-                        ? 'bg-emerald text-[#0d1412]'
-                        : 'bg-gold text-[#11131a]'
+                        ? 'border border-emerald bg-emerald/20 text-emerald'
+                        : 'bg-gold text-white hover:opacity-90'
                     }`}
                   >
                     {activeTool === 'place_terrain'
@@ -2368,9 +2725,9 @@ export function CombatView({
                       : 'Activar modo colocar en mapa'}
                   </button>
                 </div>
-              ) : (
+              ) : sideTab === 'dice' ? (
                 <div className="space-y-3 text-xs">
-                  <form onSubmit={(e) => void handleFreeDiceRoll(e)} className="space-y-2 rounded-xl border border-subtle bg-elevated/60 p-3">
+                  <form onSubmit={(e) => void handleFreeDiceRoll(e)} className="space-y-2 rounded-sm border border-subtle bg-elevated/60 p-3">
                     <div className="grid grid-cols-2 gap-2">
                       <input
                         type="text"
@@ -2378,7 +2735,7 @@ export function CombatView({
                         value={diceLabel}
                         onChange={(e) => setDiceLabel(e.target.value)}
                         placeholder="Ej. Bola de fuego, Percepción..."
-                        className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                        className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 text-xs"
                       />
                       <input
                         type="text"
@@ -2386,7 +2743,7 @@ export function CombatView({
                         value={diceExpr}
                         onChange={(e) => setDiceExpr(e.target.value)}
                         placeholder="1d20+5, 2d6+3, 8d6"
-                        className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 font-mono text-xs"
+                        className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 font-mono text-xs"
                       />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2394,7 +2751,7 @@ export function CombatView({
                         aria-label="Modo de tirada"
                         value={diceMode}
                         onChange={(e) => setDiceMode(e.target.value as InitiativeRollMode)}
-                        className="min-h-8 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                        className="min-h-8 rounded-sm border border-subtle bg-canvas px-2 text-xs"
                       >
                         <option value="normal">Normal</option>
                         <option value="advantage">Ventaja</option>
@@ -2412,7 +2769,7 @@ export function CombatView({
                       ) : null}
                       <button
                         type="submit"
-                        className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-gold px-3 font-semibold text-[#11131a]"
+                        className="inline-flex min-h-8 items-center gap-1 rounded-sm bg-gold px-3 font-semibold text-white"
                       >
                         <Dices className="h-3.5 w-3.5" aria-hidden="true" />
                         Tirar
@@ -2441,7 +2798,7 @@ export function CombatView({
                         {visibleDiceLogs.map((r) => (
                           <li
                             key={r.id}
-                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                            className={`flex items-center justify-between gap-2 rounded-sm border px-2.5 py-1.5 ${
                               r.isSecretDmRoll
                                 ? 'border-crimson/40 bg-crimson/10'
                                 : 'border-subtle bg-elevated/40'
@@ -2465,6 +2822,57 @@ export function CombatView({
                       </ul>
                     )}
                   </div>
+                </div>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold text-gold">
+                      Registro de Combate ({(activeEncounter.combatLog ?? []).length})
+                    </h3>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void exportCombatLogToSession(db, activeEncounter.id).then((sess) => {
+                            if (sess) {
+                              onNotify(`Registro exportado a Sesión #${sess.sessionNumber}: "${sess.title}".`);
+                            }
+                          })
+                        }
+                        className="min-h-8 rounded-sm border border-gold/50 bg-gold/15 px-2.5 text-[11px] font-semibold text-gold hover:bg-gold/25"
+                      >
+                        Enviar al Diario de Sesiones
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-text-muted">
+                    Atajos DM: <kbd className="rounded border border-subtle px-1">Alt+N</kbd> sig. turno · <kbd className="rounded border border-subtle px-1">Alt+P</kbd> turno ant. · <kbd className="rounded border border-subtle px-1">Ctrl+Z</kbd>/<kbd className="rounded border border-subtle px-1">Y</kbd> deshacer/rehacer.
+                  </p>
+                  {(activeEncounter.combatLog ?? []).length === 0 ? (
+                    <p className="text-text-muted">Aún no hay eventos registrados en este combate.</p>
+                  ) : (
+                    <ul className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
+                      {(activeEncounter.combatLog ?? []).toReversed().map((entry) => (
+                        <li
+                          key={entry.id}
+                          className={`rounded-sm border px-2.5 py-1.5 ${
+                            entry.kind === 'concentration'
+                              ? 'border-arcane/50 bg-arcane/10 text-arcane'
+                              : entry.kind === 'hp'
+                                ? 'border-crimson/40 bg-crimson/10 text-text-primary'
+                                : entry.kind === 'condition'
+                                  ? 'border-amber-400/40 bg-amber-500/10 text-amber-100'
+                                  : 'border-subtle bg-elevated/40 text-text-primary'
+                          }`}
+                        >
+                          <span className="mr-1.5 font-mono text-[10px] font-bold text-gold">
+                            R{entry.round}
+                          </span>
+                          <span>{entry.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </aside>

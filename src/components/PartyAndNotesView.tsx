@@ -8,7 +8,7 @@ import {
   Trash2,
   UserRound,
   Users,
-} from 'lucide-react';
+} from './icons.tsx';
 import type { AbilityKey, CharacterDoc, PlayerNoteDoc } from '../domain/schemas.ts';
 import { ABILITY_LABELS, abilityModifier, formatModifier } from '../domain/schemas.ts';
 import {
@@ -88,7 +88,7 @@ export function PartyAndNotesView({
             <button
               type="button"
               onClick={onOpenHub}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
             >
               <Users className="h-4 w-4" aria-hidden="true" />
               Ver Bóveda Global
@@ -96,7 +96,7 @@ export function PartyAndNotesView({
             <button
               type="button"
               onClick={onOpenCreator}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-gold px-4 text-xs font-semibold text-[#11131a] hover:opacity-90"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-gold px-4 text-xs font-semibold text-white hover:opacity-90"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Crear Personaje
@@ -105,7 +105,7 @@ export function PartyAndNotesView({
         </div>
 
         {visibleCharacters.length === 0 ? (
-          <p className="rounded-xl border border-subtle bg-surface p-6 text-center text-sm text-text-muted">
+          <p className="rounded-sm border border-subtle bg-surface p-6 text-center text-sm text-text-muted">
             No hay personajes visibles en esta campaña.
           </p>
         ) : (
@@ -115,7 +115,7 @@ export function PartyAndNotesView({
               return (
                 <article
                   key={char.id}
-                  className={`rounded-2xl border p-5 ${
+                  className={`rounded-sm border p-5 ${
                     char.visibility === 'dm_only'
                       ? 'border-crimson/40 bg-crimson/5'
                       : 'border-subtle bg-surface'
@@ -135,12 +135,12 @@ export function PartyAndNotesView({
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-xs font-semibold text-text-primary">
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-subtle bg-elevated px-2.5 py-1 text-xs font-semibold text-text-primary">
                         <Shield className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
                         CA {char.armorClass}
                       </span>
                       {char.visibility === 'dm_only' ? (
-                        <span className="rounded-full bg-crimson/20 px-2.5 py-0.5 text-xs font-medium text-crimson">
+                        <span className="rounded-sm bg-crimson/20 px-2.5 py-0.5 text-xs font-medium text-crimson">
                           Solo DM
                         </span>
                       ) : null}
@@ -148,7 +148,7 @@ export function PartyAndNotesView({
                   </div>
 
                   {/* HP tracker */}
-                  <div className="mt-4 rounded-xl border border-subtle bg-elevated/60 p-3">
+                  <div className="mt-4 rounded-sm border border-subtle bg-elevated/60 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
                         <Heart className="h-4 w-4 text-crimson" aria-hidden="true" />
@@ -166,16 +166,16 @@ export function PartyAndNotesView({
                             type="button"
                             aria-label={`${delta > 0 ? 'Sumar' : 'Restar'} ${Math.abs(delta)} PG a ${char.name}`}
                             onClick={() => void adjustCharacterHp(db, char.id, delta, 'current')}
-                            className="min-h-8 min-w-9 rounded-md border border-subtle bg-surface px-2 font-mono text-xs font-semibold hover:border-gold"
+                            className="min-h-8 min-w-9 rounded-sm border border-subtle bg-surface px-2 font-mono text-xs font-semibold hover:border-gold"
                           >
                             {delta > 0 ? `+${delta}` : delta}
                           </button>
                         ))}
                       </div>
                     </div>
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-canvas">
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-sm bg-canvas">
                       <div
-                        className="h-full rounded-full bg-emerald transition-all"
+                        className="h-full rounded-sm bg-emerald transition-all"
                         style={{ width: `${Math.max(0, Math.min(100, hpPct))}%` }}
                       />
                     </div>
@@ -189,7 +189,7 @@ export function PartyAndNotesView({
                       return (
                         <div
                           key={ab}
-                          className="rounded-lg border border-subtle bg-canvas/70 px-2 py-1.5 text-center"
+                          className="rounded-sm border border-subtle bg-canvas/70 px-2 py-1.5 text-center"
                         >
                           <dt className="text-[11px] font-medium text-text-muted">
                             {ABILITY_LABELS[ab]}
@@ -216,7 +216,7 @@ export function PartyAndNotesView({
                     <button
                       type="button"
                       onClick={() => onOpenSheet(char.id)}
-                      className="min-h-8 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a] hover:opacity-90"
+                      className="min-h-8 rounded-sm bg-gold px-3 text-xs font-semibold text-white hover:opacity-90"
                     >
                       Abrir Hoja Completa
                     </button>
@@ -242,7 +242,7 @@ export function PartyAndNotesView({
 
         <form
           onSubmit={(e) => void handleAddNote(e)}
-          className="space-y-3 rounded-2xl border border-emerald/40 bg-surface p-4"
+          className="space-y-3 rounded-sm border border-emerald/40 bg-surface p-4"
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -256,7 +256,7 @@ export function PartyAndNotesView({
                 value={noteTitle}
                 onChange={(e) => setNoteTitle(e.target.value)}
                 placeholder="Ej. Pista del símbolo en el anillo"
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               />
             </div>
             <div>
@@ -269,7 +269,7 @@ export function PartyAndNotesView({
                 value={noteTags}
                 onChange={(e) => setNoteTags(e.target.value)}
                 placeholder="pista, sospecha, botin"
-                className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
               />
             </div>
           </div>
@@ -284,13 +284,13 @@ export function PartyAndNotesView({
               value={noteContent}
               onChange={(e) => setNoteContent(e.target.value)}
               placeholder="Escribe tus apuntes personales de sesión..."
-              className="w-full rounded-lg border border-subtle bg-canvas p-3 text-sm"
+              className="w-full rounded-sm border border-subtle bg-canvas p-3 text-sm"
             />
           </div>
           <div className="flex justify-end">
             <button
               type="submit"
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald px-4 text-sm font-semibold text-[#0d1412] hover:opacity-90"
+              className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Guardar nota local
@@ -299,7 +299,7 @@ export function PartyAndNotesView({
         </form>
 
         {sortedNotes.length === 0 ? (
-          <p className="rounded-xl border border-subtle bg-surface p-5 text-center text-sm text-text-muted">
+          <p className="rounded-sm border border-subtle border-l-2 border-l-gold bg-surface p-4 text-sm text-text-muted">
             Aún no tienes notas personales locales.
           </p>
         ) : (
@@ -307,7 +307,7 @@ export function PartyAndNotesView({
             {sortedNotes.map((note) => (
               <li
                 key={note.id}
-                className={`rounded-xl border p-4 ${
+                className={`rounded-sm border p-4 ${
                   note.pinned
                     ? 'border-gold/50 bg-surface'
                     : 'border-subtle bg-surface'
@@ -321,7 +321,7 @@ export function PartyAndNotesView({
                       aria-label={note.pinned ? `Desfijar ${note.title}` : `Fijar ${note.title}`}
                       aria-pressed={note.pinned}
                       onClick={() => void togglePlayerNotePinned(db, note.id)}
-                      className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border ${
+                      className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-sm border ${
                         note.pinned
                           ? 'border-gold bg-gold/15 text-gold'
                           : 'border-subtle bg-elevated text-text-muted hover:text-text-primary'
@@ -333,7 +333,7 @@ export function PartyAndNotesView({
                       type="button"
                       aria-label={`Eliminar nota ${note.title}`}
                       onClick={() => void deletePlayerNote(db, note.id)}
-                      className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-subtle bg-elevated text-text-muted hover:border-crimson hover:text-crimson"
+                      className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-sm border border-subtle bg-elevated text-text-muted hover:border-crimson hover:text-crimson"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

@@ -9,7 +9,7 @@ import {
   Shield,
   Sparkles,
   Swords,
-} from 'lucide-react';
+} from './icons.tsx';
 import {
   type AbilityKey,
   type AbilityScores,
@@ -598,7 +598,7 @@ export function CharacterCreatorModal({
                 type="button"
                 aria-current={step === item.n ? 'step' : undefined}
                 onClick={() => setStep(item.n)}
-                className={`flex min-h-10 w-full items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors ${
+                className={`flex min-h-10 w-full items-center justify-center rounded-sm border px-2 text-xs font-semibold transition-colors ${
                   step === item.n
                     ? 'border-gold bg-gold/15 text-gold'
                     : step > item.n
@@ -627,7 +627,7 @@ export function CharacterCreatorModal({
                   id="cc-campaign"
                   value={targetCampaignId}
                   onChange={(e) => setTargetCampaignId(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 >
                   <option value={VAULT_CAMPAIGN_ID}>Bóveda Personal (sin campaña asignada)</option>
                   {campaigns.map((camp) => (
@@ -648,13 +648,13 @@ export function CharacterCreatorModal({
                   max={20}
                   value={level}
                   onChange={(e) => setLevel(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 />
               </div>
             </div>
 
             {/* BLOQUE RAZA / ESPECIE */}
-            <section className="space-y-3 rounded-xl border border-subtle bg-elevated/40 p-4">
+            <section className="space-y-3 rounded-sm border border-subtle bg-elevated/40 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-gold">
                   Raza / Especie ({SPECIES_COMPENDIUM.length} disponibles)
@@ -673,7 +673,7 @@ export function CharacterCreatorModal({
                     value={speciesSearch}
                     onChange={(e) => setSpeciesSearch(e.target.value)}
                     placeholder="Buscar raza (Ej. Tabaxi, Tortuga...)"
-                    className="min-h-9 w-full rounded-lg border border-subtle bg-canvas pl-8 pr-2 text-xs"
+                    className="min-h-9 w-full rounded-sm border border-subtle bg-canvas pl-8 pr-2 text-xs"
                   />
                 </div>
               </div>
@@ -683,7 +683,7 @@ export function CharacterCreatorModal({
                   type="button"
                   aria-pressed={speciesGroupFilter === 'all' && selectedSpeciesId !== 'custom'}
                   onClick={() => setSpeciesGroupFilter('all')}
-                  className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                  className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                     speciesGroupFilter === 'all'
                       ? 'border-gold bg-gold/20 text-gold'
                       : 'border-subtle bg-surface text-text-muted'
@@ -697,7 +697,7 @@ export function CharacterCreatorModal({
                     type="button"
                     aria-pressed={speciesGroupFilter === group}
                     onClick={() => setSpeciesGroupFilter(group)}
-                    className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                    className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                       speciesGroupFilter === group
                         ? 'border-gold bg-gold/20 text-gold'
                         : 'border-subtle bg-surface text-text-muted'
@@ -710,7 +710,7 @@ export function CharacterCreatorModal({
                   type="button"
                   aria-pressed={selectedSpeciesId === 'custom'}
                   onClick={() => setSelectedSpeciesId('custom')}
-                  className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                  className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                     selectedSpeciesId === 'custom'
                       ? 'border-arcane bg-arcane/20 text-arcane'
                       : 'border-subtle bg-surface text-text-muted'
@@ -731,7 +731,7 @@ export function CharacterCreatorModal({
                     value={customSpeciesName}
                     onChange={(e) => setCustomSpeciesName(e.target.value)}
                     placeholder="Ej. Astral Elf, Tritón..."
-                    className="min-h-10 w-full rounded-lg border border-arcane/40 bg-canvas px-3 text-sm"
+                    className="min-h-10 w-full rounded-sm border border-arcane/40 bg-canvas px-3 text-sm"
                   />
                 </div>
               ) : (
@@ -744,7 +744,7 @@ export function CharacterCreatorModal({
                       id="cc-species"
                       value={selectedSpeciesId}
                       onChange={(e) => setSelectedSpeciesId(e.target.value)}
-                      className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                      className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                     >
                       {speciesGroupFilter === 'all'
                         ? SPECIES_GROUP_ORDER.map((group) => {
@@ -779,7 +779,7 @@ export function CharacterCreatorModal({
                             id="cc-size"
                             value={selectedSize}
                             onChange={(e) => setSelectedSize(e.target.value as CharacterSize)}
-                            className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                            className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                           >
                             {selectedSpecies.allowedSizes.map((sz) => (
                               <option key={sz} value={sz}>
@@ -789,7 +789,7 @@ export function CharacterCreatorModal({
                           </select>
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-subtle bg-surface px-3 py-2 text-xs">
+                        <div className="rounded-sm border border-subtle bg-surface px-3 py-2 text-xs">
                           <span className="text-text-muted">Tamaño: </span>
                           <strong className="text-text-primary">
                             {SIZE_LABELS[selectedSpecies.allowedSizes[0]]}
@@ -806,7 +806,7 @@ export function CharacterCreatorModal({
                             id="cc-lineage"
                             value={selectedLineage}
                             onChange={(e) => setSelectedLineage(e.target.value)}
-                            className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                            className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                           >
                             {selectedSpecies.lineages.map((lin) => (
                               <option key={lin} value={lin}>
@@ -843,7 +843,7 @@ export function CharacterCreatorModal({
                   </div>
                   <ul className="grid gap-1.5 text-text-muted sm:grid-cols-2 lg:grid-cols-3">
                     {selectedSpecies.traits.map((t) => (
-                      <li key={t.name} className="rounded-lg bg-surface p-2">
+                      <li key={t.name} className="rounded-sm bg-surface p-2">
                         <strong className="text-text-primary">{t.name}:</strong> {t.description}
                       </li>
                     ))}
@@ -853,7 +853,7 @@ export function CharacterCreatorModal({
             </section>
 
             {/* BLOQUE CLASE */}
-            <section className="space-y-3 rounded-xl border border-subtle bg-elevated/40 p-4">
+            <section className="space-y-3 rounded-sm border border-subtle bg-elevated/40 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-gold">
                   Clase ({CLASSES_COMPENDIUM.length} disponibles)
@@ -872,7 +872,7 @@ export function CharacterCreatorModal({
                     value={classSearch}
                     onChange={(e) => setClassSearch(e.target.value)}
                     placeholder="Buscar clase (Ej. Artífice, Vanguardia...)"
-                    className="min-h-9 w-full rounded-lg border border-subtle bg-canvas pl-8 pr-2 text-xs"
+                    className="min-h-9 w-full rounded-sm border border-subtle bg-canvas pl-8 pr-2 text-xs"
                   />
                 </div>
               </div>
@@ -895,7 +895,7 @@ export function CharacterCreatorModal({
                       setSourceFilter(f.id);
                       if (selectedClassId === 'custom') setSelectedClassId('fighter');
                     }}
-                    className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                    className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                       sourceFilter === f.id && selectedClassId !== 'custom'
                         ? 'border-gold bg-gold/20 text-gold'
                         : 'border-subtle bg-surface text-text-muted'
@@ -911,7 +911,7 @@ export function CharacterCreatorModal({
                     setSelectedClassId('custom');
                     setSourceFilter('custom');
                   }}
-                  className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                  className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                     selectedClassId === 'custom'
                       ? 'border-arcane bg-arcane/20 text-arcane'
                       : 'border-subtle bg-surface text-text-muted'
@@ -922,7 +922,7 @@ export function CharacterCreatorModal({
               </div>
 
               {selectedClassId === 'custom' ? (
-                <div className="grid gap-3 rounded-xl border border-arcane/40 bg-surface p-3 sm:grid-cols-2">
+                <div className="grid gap-3 rounded-sm border border-arcane/40 bg-surface p-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="cc-custom-class" className="mb-1 block text-xs font-medium">
                       Nombre de tu clase
@@ -933,7 +933,7 @@ export function CharacterCreatorModal({
                       value={customClassName}
                       onChange={(e) => setCustomClassName(e.target.value)}
                       placeholder="Ej. Artificiero, Cronomante..."
-                      className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                      className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                     />
                   </div>
                   <div>
@@ -944,7 +944,7 @@ export function CharacterCreatorModal({
                       id="cc-custom-hd"
                       value={customHitDie}
                       onChange={(e) => setCustomHitDie(Number(e.target.value))}
-                      className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                      className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                     >
                       {[6, 8, 10, 12].map((d) => (
                         <option key={d} value={d}>
@@ -966,7 +966,7 @@ export function CharacterCreatorModal({
                           setSelectedClassId(cls.id);
                           setSelectedSubclass('');
                         }}
-                        className={`rounded-xl border p-2.5 text-left transition-colors ${
+                        className={`rounded-sm border p-2.5 text-left transition-colors ${
                           active
                             ? 'border-gold bg-gold/10'
                             : 'border-subtle bg-surface/80 hover:border-gold/50'
@@ -999,7 +999,7 @@ export function CharacterCreatorModal({
               )}
 
               {selectedClass ? (
-                <div className="space-y-2.5 rounded-xl border border-subtle bg-surface p-3 text-xs">
+                <div className="space-y-2.5 rounded-sm border border-subtle bg-surface p-3 text-xs">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label htmlFor="cc-subclass" className="mb-1 block font-medium">
@@ -1009,7 +1009,7 @@ export function CharacterCreatorModal({
                         id="cc-subclass"
                         value={selectedSubclass}
                         onChange={(e) => setSelectedSubclass(e.target.value)}
-                        className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                        className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                       >
                         <option value="">Sin subclase seleccionada</option>
                         {selectedClass.subclasses.map((sub) => (
@@ -1036,7 +1036,7 @@ export function CharacterCreatorModal({
                   </div>
 
                   {selectedClass.id === 'blood-hunter' ? (
-                    <div className="grid gap-3 rounded-lg border border-crimson/40 bg-crimson/10 p-3 sm:grid-cols-2">
+                    <div className="grid gap-3 rounded-sm border border-crimson/40 bg-crimson/10 p-3 sm:grid-cols-2">
                       <div>
                         <label htmlFor="cc-hemo" className="mb-1 block font-semibold text-crimson">
                           Aptitud de Hemocraft (CD = 8 + BC + mod)
@@ -1045,7 +1045,7 @@ export function CharacterCreatorModal({
                           id="cc-hemo"
                           value={hemocraftAbility}
                           onChange={(e) => setHemocraftAbility(e.target.value as 'int' | 'wis')}
-                          className="min-h-9 w-full rounded-lg border border-crimson/40 bg-canvas px-2 text-xs"
+                          className="min-h-9 w-full rounded-sm border border-crimson/40 bg-canvas px-2 text-xs"
                         >
                           <option value="int">Inteligencia (clásico)</option>
                           <option value="wis">Sabiduría (errata 2022)</option>
@@ -1091,7 +1091,7 @@ export function CharacterCreatorModal({
                     if (error) setError(null);
                   }}
                   placeholder="Ej. Bastión-7, Kaelen..."
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 />
               </div>
               <div>
@@ -1104,7 +1104,7 @@ export function CharacterCreatorModal({
                   value={characterTitle}
                   onChange={(e) => setCharacterTitle(e.target.value)}
                   placeholder="Ej. Príncipe de Cormyr..."
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 />
               </div>
               <div>
@@ -1117,7 +1117,7 @@ export function CharacterCreatorModal({
                   value={playerName}
                   onChange={(e) => setPlayerName(e.target.value)}
                   placeholder="Ej. Sergio"
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 />
               </div>
             </div>
@@ -1131,7 +1131,7 @@ export function CharacterCreatorModal({
                   id="cc-bg"
                   value={selectedBgId}
                   onChange={(e) => setSelectedBgId(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 >
                   {BACKGROUNDS_2024_COMPENDIUM.map((bg) => (
                     <option key={bg.id} value={bg.id}>
@@ -1148,7 +1148,7 @@ export function CharacterCreatorModal({
                   id="cc-align"
                   value={alignment}
                   onChange={(e) => setAlignment(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 >
                   {ALIGNMENTS_2024.map((al) => (
                     <option key={al} value={al}>
@@ -1160,7 +1160,7 @@ export function CharacterCreatorModal({
             </div>
 
             {/* Detalle del trasfondo */}
-            <div className="space-y-2 rounded-xl border border-emerald/40 bg-emerald/5 p-4 text-xs">
+            <div className="space-y-2 rounded-sm border border-emerald/40 bg-emerald/5 p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong className="text-sm text-emerald">Trasfondo: {selectedBg.name}</strong>
                 <span className="rounded bg-surface px-2 py-0.5 text-text-primary">
@@ -1206,7 +1206,7 @@ export function CharacterCreatorModal({
               </fieldset>
             </div>
 
-            <fieldset className="rounded-xl border border-subtle bg-elevated/40 p-3">
+            <fieldset className="rounded-sm border border-subtle bg-elevated/40 p-3">
               <legend className="px-1 text-xs font-medium text-text-primary">
                 Idiomas conocidos (PHB 2024: Común + 2 a elección)
               </legend>
@@ -1219,7 +1219,7 @@ export function CharacterCreatorModal({
                       type="button"
                       aria-pressed={checked}
                       onClick={() => toggleLanguage(lang)}
-                      className={`min-h-8 rounded-full border px-2.5 text-xs ${
+                      className={`min-h-8 rounded-sm border px-2.5 text-xs ${
                         checked
                           ? 'border-gold bg-gold/20 text-gold'
                           : 'border-subtle bg-surface text-text-muted'
@@ -1248,7 +1248,7 @@ export function CharacterCreatorModal({
                     type="button"
                     aria-pressed={abilityMethod === m.id}
                     onClick={() => setAbilityMethod(m.id)}
-                    className={`min-h-9 rounded-lg border px-3 text-xs font-medium ${
+                    className={`min-h-9 rounded-sm border px-3 text-xs font-medium ${
                       abilityMethod === m.id
                         ? 'border-gold bg-gold/20 text-gold'
                         : 'border-subtle bg-elevated text-text-muted'
@@ -1263,7 +1263,7 @@ export function CharacterCreatorModal({
                   <button
                     type="button"
                     onClick={applyRecommended}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-arcane/50 bg-arcane/15 px-3 text-xs font-medium text-arcane"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-arcane/50 bg-arcane/15 px-3 text-xs font-medium text-arcane"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                     Recomendado ({selectedClass.name})
@@ -1273,7 +1273,7 @@ export function CharacterCreatorModal({
                   <button
                     type="button"
                     onClick={handleRollAll4d6}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a]"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-sm bg-gold px-3 text-xs font-semibold text-white"
                   >
                     <Dices className="h-3.5 w-3.5" aria-hidden="true" />
                     Tirar 4d6×6
@@ -1284,7 +1284,7 @@ export function CharacterCreatorModal({
 
             {abilityMethod === 'point_buy' ? (
               <p
-                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                className={`rounded-sm border px-3 py-2 text-xs font-medium ${
                   pointBuyRemaining < 0
                     ? 'border-crimson/50 bg-crimson/10 text-crimson'
                     : 'border-emerald/40 bg-emerald/10 text-emerald'
@@ -1295,7 +1295,7 @@ export function CharacterCreatorModal({
             ) : null}
 
             {abilityMethod === 'roll_4d6' && rolledHistory ? (
-              <p className="rounded-lg border border-subtle bg-elevated px-3 py-2 font-mono text-xs text-text-muted">
+              <p className="rounded-sm border border-subtle bg-elevated px-3 py-2 font-mono text-xs text-text-muted">
                 Tiradas: {rolledHistory}
               </p>
             ) : null}
@@ -1309,7 +1309,7 @@ export function CharacterCreatorModal({
                 return (
                   <div
                     key={ab}
-                    className="rounded-xl border border-subtle bg-elevated/70 p-3 text-center"
+                    className="rounded-sm border border-subtle bg-elevated/70 p-3 text-center"
                   >
                     <label htmlFor={`cc-ab-${ab}`} className="block text-xs font-bold text-text-muted">
                       {ABILITY_LABELS[ab]}
@@ -1323,7 +1323,7 @@ export function CharacterCreatorModal({
                           [ab]: Number(e.target.value),
                         }))
                       }
-                      className="mt-1 min-h-9 w-full rounded-lg border border-subtle bg-canvas px-1 text-center font-mono text-sm font-semibold"
+                      className="mt-1 min-h-9 w-full rounded-sm border border-subtle bg-canvas px-1 text-center font-mono text-sm font-semibold"
                     >
                       {abilityMethod === 'point_buy'
                         ? Object.keys(POINT_BUY_COST_TABLE).map((v) => (
@@ -1355,7 +1355,7 @@ export function CharacterCreatorModal({
             </div>
 
             {/* Bonos del trasfondo PHB 2024 */}
-            <div className="space-y-3 rounded-xl border border-emerald/40 bg-emerald/5 p-4">
+            <div className="space-y-3 rounded-sm border border-emerald/40 bg-emerald/5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-emerald">
                   Mejoras del trasfondo {selectedBg.name}
@@ -1365,7 +1365,7 @@ export function CharacterCreatorModal({
                     type="button"
                     aria-pressed={bonusMode === 'plus2_plus1'}
                     onClick={() => setBonusMode('plus2_plus1')}
-                    className={`min-h-8 rounded-md border px-2.5 text-xs font-medium ${
+                    className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                       bonusMode === 'plus2_plus1'
                         ? 'border-emerald bg-emerald/20 text-emerald'
                         : 'border-subtle bg-surface text-text-muted'
@@ -1377,7 +1377,7 @@ export function CharacterCreatorModal({
                     type="button"
                     aria-pressed={bonusMode === 'plus1_three'}
                     onClick={() => setBonusMode('plus1_three')}
-                    className={`min-h-8 rounded-md border px-2.5 text-xs font-medium ${
+                    className={`min-h-8 rounded-sm border px-2.5 text-xs font-medium ${
                       bonusMode === 'plus1_three'
                         ? 'border-emerald bg-emerald/20 text-emerald'
                         : 'border-subtle bg-surface text-text-muted'
@@ -1397,7 +1397,7 @@ export function CharacterCreatorModal({
                       id="cc-plus2"
                       value={bonusPlus2}
                       onChange={(e) => setBonusPlus2(e.target.value as AbilityKey)}
-                      className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2 text-sm"
+                      className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2 text-sm"
                     >
                       {selectedBg.abilities.map((ab) => (
                         <option key={ab} value={ab}>
@@ -1414,7 +1414,7 @@ export function CharacterCreatorModal({
                       id="cc-plus1"
                       value={bonusPlus1A}
                       onChange={(e) => setBonusPlus1A(e.target.value as AbilityKey)}
-                      className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-2 text-sm"
+                      className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-2 text-sm"
                     >
                       {selectedBg.abilities.map((ab) => (
                         <option key={ab} value={ab} disabled={ab === bonusPlus2}>
@@ -1435,7 +1435,7 @@ export function CharacterCreatorModal({
         ) : (
           <div className="space-y-4">
             {/* Selección rápida de Armadura y Arma inicial filtrada */}
-            <section className="space-y-3 rounded-xl border border-gold/40 bg-elevated/50 p-4">
+            <section className="space-y-3 rounded-sm border border-gold/40 bg-elevated/50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 text-sm font-bold text-gold">
                   <Swords className="h-4 w-4" aria-hidden="true" />
@@ -1455,7 +1455,7 @@ export function CharacterCreatorModal({
                     id="cc-start-armor"
                     value={startingArmorId}
                     onChange={(e) => setStartingArmorId(e.target.value)}
-                    className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                    className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                   >
                     <option value="">Sin armadura (Defensa natural / base)</option>
                     {eligibleBodyArmors.map(({ armor }) => (
@@ -1475,7 +1475,7 @@ export function CharacterCreatorModal({
                     id="cc-start-weapon"
                     value={startingWeaponId}
                     onChange={(e) => setStartingWeaponId(e.target.value)}
-                    className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                    className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                   >
                     <option value="">Ninguna seleccionada</option>
                     {eligibleWeapons.map(({ weapon }) => (
@@ -1486,7 +1486,7 @@ export function CharacterCreatorModal({
                   </select>
                 </div>
 
-                <label className="flex cursor-pointer items-center gap-2 self-end rounded-lg border border-subtle bg-surface px-3 py-2.5 text-xs">
+                <label className="flex cursor-pointer items-center gap-2 self-end rounded-sm border border-subtle bg-surface px-3 py-2.5 text-xs">
                   <input
                     type="checkbox"
                     checked={startingShield}
@@ -1499,7 +1499,7 @@ export function CharacterCreatorModal({
                 </label>
               </div>
 
-              <details className="rounded-lg border border-subtle bg-canvas/60 px-3 py-2 text-xs">
+              <details className="rounded-sm border border-subtle bg-canvas/60 px-3 py-2 text-xs">
                 <summary className="cursor-pointer font-medium text-text-muted hover:text-text-primary">
                   Mostrar catálogo completo de armas y armaduras por si acaso (todas sin filtrar)
                 </summary>
@@ -1512,7 +1512,7 @@ export function CharacterCreatorModal({
                       id="cc-all-armors"
                       value={startingArmorId}
                       onChange={(e) => setStartingArmorId(e.target.value)}
-                      className="min-h-9 w-full rounded-lg border border-subtle bg-surface px-2 text-xs"
+                      className="min-h-9 w-full rounded-sm border border-subtle bg-surface px-2 text-xs"
                     >
                       <option value="">Sin armadura</option>
                       {ARMORS_COMPENDIUM.filter((a) => a.category !== 'shield').map((armor) => {
@@ -1534,7 +1534,7 @@ export function CharacterCreatorModal({
                       id="cc-all-weapons"
                       value={startingWeaponId}
                       onChange={(e) => setStartingWeaponId(e.target.value)}
-                      className="min-h-9 w-full rounded-lg border border-subtle bg-surface px-2 text-xs"
+                      className="min-h-9 w-full rounded-sm border border-subtle bg-surface px-2 text-xs"
                     >
                       <option value="">Ninguna</option>
                       {WEAPONS_COMPENDIUM.map((weapon) => {
@@ -1553,7 +1553,7 @@ export function CharacterCreatorModal({
             </section>
 
             {/* Habilidades */}
-            <fieldset className="rounded-xl border border-subtle bg-elevated/50 p-3">
+            <fieldset className="rounded-sm border border-subtle bg-elevated/50 p-3">
               <legend className="px-1 text-xs font-medium text-text-primary">
                 Habilidades de clase (elige hasta {selectedClass?.skillChoicesCount ?? 2}) — el trasfondo ya otorga{' '}
                 {selectedBg.skills
@@ -1569,7 +1569,7 @@ export function CharacterCreatorModal({
                   return (
                     <label
                       key={skillKey}
-                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${
+                      className={`flex cursor-pointer items-center gap-2 rounded-sm border px-2 py-1.5 text-xs ${
                         fromBg
                           ? 'border-emerald/40 bg-emerald/10 text-emerald opacity-80'
                           : checked
@@ -1602,7 +1602,7 @@ export function CharacterCreatorModal({
                   id="cc-extra-skill"
                   value={chosenExtraSkill}
                   onChange={(e) => setChosenExtraSkill(e.target.value as SkillKey | '')}
-                  className="min-h-10 w-full rounded-lg border border-gold/40 bg-canvas px-3 text-sm"
+                  className="min-h-10 w-full rounded-sm border border-gold/40 bg-canvas px-3 text-sm"
                 >
                   <option value="">Selecciona una habilidad extra</option>
                   {SKILL_DEFINITIONS.map((def) => (
@@ -1615,7 +1615,7 @@ export function CharacterCreatorModal({
             ) : null}
 
             {/* Resumen previo a guardar */}
-            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-gold/40 bg-elevated p-4 text-center sm:grid-cols-5">
+            <dl className="grid grid-cols-2 gap-3 rounded-sm border border-gold/40 bg-elevated p-4 text-center sm:grid-cols-5">
               <div>
                 <dt className="text-[11px] text-text-muted">PG Máx.</dt>
                 <dd className="font-mono text-xl font-bold text-emerald">{computedMaxHp}</dd>
@@ -1648,7 +1648,7 @@ export function CharacterCreatorModal({
         )}
 
         {error ? (
-          <p role="alert" className="rounded-lg border border-crimson/50 bg-crimson/10 p-3 text-sm text-crimson">
+          <p role="alert" className="rounded-sm border border-crimson/50 bg-crimson/10 p-3 text-sm text-crimson">
             {error}
           </p>
         ) : null}
@@ -1658,7 +1658,7 @@ export function CharacterCreatorModal({
             type="button"
             disabled={step === 1}
             onClick={() => setStep((prev) => Math.max(1, prev - 1) as CreatorStep)}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-4 text-sm font-medium text-text-primary disabled:opacity-40"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-4 text-sm font-medium text-text-primary disabled:opacity-40"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Anterior
@@ -1668,7 +1668,7 @@ export function CharacterCreatorModal({
             <button
               type="button"
               onClick={() => setStep((prev) => Math.min(4, prev + 1) as CreatorStep)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-gold px-5 text-sm font-semibold text-[#11131a] hover:opacity-90"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-gold px-5 text-sm font-semibold text-white hover:opacity-90"
             >
               Siguiente
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -1677,7 +1677,7 @@ export function CharacterCreatorModal({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald px-5 text-sm font-semibold text-[#0d1412] hover:opacity-90 disabled:opacity-60"
+              className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
               {isSaving ? 'Guardando...' : 'Crear Personaje'}

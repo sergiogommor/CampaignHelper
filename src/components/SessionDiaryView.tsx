@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Lock, Plus, ScrollText } from 'lucide-react';
+import { Eye, EyeOff, Lock, Plus } from './icons.tsx';
 import type { SessionDoc, Visibility } from '../domain/schemas.ts';
 import { createSession, db, toggleSessionVisibility } from '../db/database.ts';
 
@@ -61,8 +61,7 @@ export function SessionDiaryView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-2xl font-bold text-text-primary">
-            <ScrollText className="h-6 w-6 text-gold" aria-hidden="true" />
+          <h1 className="font-display text-2xl font-semibold text-text-primary">
             Diario de Sesiones
           </h1>
           <p className="mt-1 text-sm text-text-muted">
@@ -73,7 +72,7 @@ export function SessionDiaryView({
           <button
             type="button"
             onClick={() => setShowForm((prev) => !prev)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a] hover:opacity-90"
+            className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Nueva sesión (#{nextSessionNumber})
@@ -84,7 +83,7 @@ export function SessionDiaryView({
       {showForm && isDm && !hideDmSecrets ? (
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="space-y-4 rounded-2xl border border-gold/40 bg-surface p-5"
+          className="space-y-4 rounded-sm border border-gold/40 bg-surface p-5"
         >
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
@@ -98,7 +97,7 @@ export function SessionDiaryView({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Ej. El Asedio de la Torre Gris"
-                className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3"
+                className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3"
               />
             </div>
             <div>
@@ -109,7 +108,7 @@ export function SessionDiaryView({
                 id="sess-vis"
                 value={visibility}
                 onChange={(e) => setVisibility(e.target.value as Visibility)}
-                className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3"
+                className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3"
               >
                 <option value="public">Visible para jugadores</option>
                 <option value="dm_only">Oculto · Solo DM</option>
@@ -127,7 +126,7 @@ export function SessionDiaryView({
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="Qué ocurrió durante la sesión..."
-              className="w-full rounded-lg border border-subtle bg-canvas p-3"
+              className="w-full rounded-sm border border-subtle bg-canvas p-3"
             />
           </div>
 
@@ -142,7 +141,7 @@ export function SessionDiaryView({
                 value={lootText}
                 onChange={(e) => setLootText(e.target.value)}
                 placeholder="150 po, Pergamino de telaraña"
-                className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3"
+                className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3"
               />
             </div>
             <div>
@@ -155,7 +154,7 @@ export function SessionDiaryView({
                 value={milestone}
                 onChange={(e) => setMilestone(e.target.value)}
                 placeholder="Nivel 4"
-                className="min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3"
+                className="min-h-11 w-full rounded-sm border border-subtle bg-canvas px-3"
               />
             </div>
           </div>
@@ -169,7 +168,7 @@ export function SessionDiaryView({
               rows={2}
               value={dmNotes}
               onChange={(e) => setDmNotes(e.target.value)}
-              className="w-full rounded-lg border border-crimson/40 bg-canvas p-3"
+              className="w-full rounded-sm border border-crimson/40 bg-canvas p-3"
             />
           </div>
 
@@ -177,13 +176,13 @@ export function SessionDiaryView({
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="min-h-10 rounded-lg border border-subtle px-4 text-sm text-text-muted"
+              className="min-h-10 rounded-sm border border-subtle px-4 text-sm text-text-muted"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="min-h-10 rounded-lg bg-gold px-5 text-sm font-semibold text-[#11131a]"
+              className="min-h-10 rounded-sm bg-gold px-5 text-sm font-semibold text-white"
             >
               Guardar sesión
             </button>
@@ -192,7 +191,7 @@ export function SessionDiaryView({
       ) : null}
 
       {visibleSessions.length === 0 ? (
-        <p className="rounded-xl border border-subtle bg-surface p-6 text-center text-sm text-text-muted">
+        <p className="rounded-sm border border-subtle bg-surface p-6 text-center text-sm text-text-muted">
           No hay sesiones visibles en esta campaña todavía.
         </p>
       ) : (
@@ -202,7 +201,7 @@ export function SessionDiaryView({
             return (
               <li
                 key={session.id}
-                className={`rounded-2xl border p-5 ${
+                className={`rounded-sm border p-5 ${
                   isSecret
                     ? 'border-crimson/40 bg-crimson/5'
                     : 'border-subtle bg-surface'
@@ -223,7 +222,7 @@ export function SessionDiaryView({
                     <button
                       type="button"
                       onClick={() => void toggleSessionVisibility(db, session.id)}
-                      className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium ${
+                      className={`inline-flex min-h-8 items-center gap-1.5 rounded-sm px-3 text-xs font-medium ${
                         isSecret
                           ? 'bg-crimson/20 text-crimson hover:bg-crimson/30'
                           : 'bg-emerald/15 text-emerald hover:bg-emerald/25'
@@ -253,14 +252,14 @@ export function SessionDiaryView({
 
                 <div className="mt-4 flex flex-wrap gap-2">
                   {session.xpOrMilestone ? (
-                    <span className="rounded-lg border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs font-medium text-gold">
+                    <span className="rounded-sm border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs font-medium text-gold">
                       {session.xpOrMilestone}
                     </span>
                   ) : null}
                   {session.lootAwarded.map((loot) => (
                     <span
                       key={loot}
-                      className="rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-xs text-text-muted"
+                      className="rounded-sm border border-subtle bg-elevated px-2.5 py-1 text-xs text-text-muted"
                     >
                       {loot}
                     </span>
@@ -268,7 +267,7 @@ export function SessionDiaryView({
                 </div>
 
                 {isDm && !hideDmSecrets && session.dmNotes ? (
-                  <div className="mt-4 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-crimson">
+                  <div className="mt-4 rounded-sm border border-crimson/35 bg-crimson/10 p-3 text-xs text-crimson">
                     <p className="flex items-center gap-1.5 font-semibold">
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                       Notas privadas del DM

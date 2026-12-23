@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, AlertCircle } from 'lucide-react';
+import { Check, Copy, AlertCircle } from './icons.tsx';
 
 interface CopyJsonButtonProps {
   textToCopy: string;
@@ -75,7 +75,7 @@ export function CopyJsonButton({ textToCopy, label = 'Copiar JSON' }: CopyJsonBu
         onClick={handleCopy}
         data-copied={status === 'copied' ? '' : undefined}
         data-failed={status === 'failed' ? '' : undefined}
-        className="copy-trigger inline-flex min-h-10 items-center gap-2 rounded-lg border border-subtle bg-elevated px-3.5 py-2 text-sm font-medium text-text-primary transition-colors hover:border-gold"
+        className="copy-trigger inline-flex min-h-10 items-center gap-2 rounded-sm border border-subtle bg-elevated px-3.5 py-2 text-sm font-medium text-text-primary transition-colors hover:border-gold"
       >
         {status === 'copied' ? (
           <Check className="h-4 w-4 text-emerald" aria-hidden="true" />
@@ -88,7 +88,7 @@ export function CopyJsonButton({ textToCopy, label = 'Copiar JSON' }: CopyJsonBu
       </button>
       <span
         role="status"
-        className="copy-tip pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border border-subtle bg-surface px-2 py-0.5 text-xs text-text-primary shadow-lg"
+        className="copy-tip pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-sm border border-subtle bg-surface px-2 py-0.5 text-xs text-text-primary"
       >
         {liveMessage}
       </span>

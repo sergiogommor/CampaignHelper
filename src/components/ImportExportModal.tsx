@@ -3,29 +3,42 @@ import {
   AlertTriangle,
   Download,
   FileJson,
+  History,
   Lock,
   ShieldCheck,
+  Trash2,
   Upload,
   UserRound,
-} from 'lucide-react';
+} from './icons.tsx';
 import type {
   CampaignDoc,
   CharacterDoc,
+  EncounterDoc,
+  LoreDoc,
   PlayerNoteDoc,
   PortableJsonBundle,
+  SnapshotDoc,
 } from '../domain/schemas.ts';
 import { BUNDLE_TYPE_LABELS } from '../domain/schemas.ts';
-import { VAULT_CAMPAIGN_ID, db } from '../db/database.ts';
+import {
+  VAULT_CAMPAIGN_ID,
+  createCampaignSnapshot,
+  db,
+  deleteCampaignSnapshot,
+  listCampaignSnapshots,
+} from '../db/database.ts';
 import {
   buildExportFilename,
   downloadJsonFile,
   exportDmFullBackup,
+  exportGranularBundle,
   exportPlayerCharacterReturn,
   exportPlayerSyncBundle,
   exportStandaloneCharacter,
   importPortableBundle,
   parseAndValidateBundle,
   previewBundleImport,
+  restoreCampaignSnapshot,
   type ImportPreview,
   type PlayerSyncExportStats,
 } from '../sync/jsonSyncEngine.ts';
@@ -40,6 +53,8 @@ interface ImportExportModalProps {
   campaigns: CampaignDoc[];
   characters: CharacterDoc[];
   playerNotes: PlayerNoteDoc[];
+  encounters?: EncounterDoc[];
+  lore?: LoreDoc[];
   onImported: (campaignId: string, message: string, bundleType: PortableJsonBundle['bundleType']) => void;
 }
 
@@ -51,6 +66,8 @@ export function ImportExportModal({
   campaigns,
   characters,
   playerNotes,
+  encounters = [],
+  lore = [],
   onImported,
 }: ImportExportModalProps) {
   const titleId = useId();
@@ -72,6 +89,14 @@ export function ImportExportModal({
   const [standaloneTargetCampaignId, setStandaloneTargetCampaignId] = useState<string>(
     activeCampaign?.id ?? VAULT_CAMPAIGN_ID,
   );
+  const [granularType, setGranularType] = useState<'encounter' | 'map_prefab' | 'lore'>('encounter');
+  const [granularId, setGranularId] = useState<string>('');
+  const [snapshots, setSnapshots] = useState<SnapshotDoc[]>([]);
+
+  const reloadSnapshots = async () => {
+    const list = await listCampaignSnapshots(db);
+    setSnapshots(list);
+  };
 
   const defaultReturnChar =
     characters.find((c) => c.isLocalPlayerCharacter)?.id ?? characters[0]?.id ?? '';
@@ -89,8 +114,10 @@ export function ImportExportModal({
       );
       setSelectedNoteIds(playerNotes.filter((n) => n.pinned).map((n) => n.id));
       setStandaloneTargetCampaignId(activeCampaign?.id ?? VAULT_CAMPAIGN_ID);
+      setGranularId(encounters[0]?.id ?? lore[0]?.id ?? '');
+      void reloadSnapshots();
     }
-  }, [open, initialTab, activeCampaign, characters, playerNotes]);
+  }, [open, initialTab, activeCampaign, characters, playerNotes, encounters, lore]);
 
   const validateText = async (text: string) => {
     setRawJson(text);
@@ -150,7 +177,9 @@ export function ImportExportModal({
             ? `Ficha actualizada en "${result.campaignTitle}" sin alterar tus notas secretas de DM.`
             : result.bundleType === 'standalone_character'
               ? `Ficha portátil "${result.campaignTitle}" importada correctamente.`
-              : `Respaldo completo DM restaurado: "${result.campaignTitle}".`;
+              : result.bundleType === 'granular_export'
+                ? `Elemento portátil "${result.campaignTitle}" importado correctamente.`
+                : `Respaldo completo DM restaurado: "${result.campaignTitle}".`;
       setRawJson('');
       setValidatedBundle(null);
       setPreview(null);
@@ -234,6 +263,22 @@ export function ImportExportModal({
     }
   };
 
+  const generateGranularExport = async () => {
+    if (!granularId) return;
+    setExportError(null);
+    try {
+      const bundle = await exportGranularBundle(db, {
+        entityType: granularType,
+        entityId: granularId,
+      });
+      setExportBundle(bundle);
+      setExportStats(null);
+      setExportFilename(buildExportFilename(activeCampaign?.title ?? 'elemento', 'granular_export', granularType));
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Error al exportar elemento.');
+    }
+  };
+
   const toggleNoteSelection = (noteId: string) => {
     setSelectedNoteIds((prev) =>
       prev.includes(noteId) ? prev.filter((id) => id !== noteId) : [...prev, noteId],
@@ -257,7 +302,7 @@ export function ImportExportModal({
           role="tab"
           aria-selected={tab === 'import'}
           onClick={() => setTab('import')}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors ${
+          className={`inline-flex min-h-10 items-center gap-2 rounded-sm px-4 text-sm font-medium transition-colors ${
             tab === 'import'
               ? 'border border-gold bg-elevated text-gold'
               : 'border border-transparent text-text-muted hover:text-text-primary'
@@ -271,7 +316,7 @@ export function ImportExportModal({
           role="tab"
           aria-selected={tab === 'export'}
           onClick={() => setTab('export')}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors ${
+          className={`inline-flex min-h-10 items-center gap-2 rounded-sm px-4 text-sm font-medium transition-colors ${
             tab === 'export'
               ? 'border border-gold bg-elevated text-gold'
               : 'border border-transparent text-text-muted hover:text-text-primary'
@@ -291,7 +336,7 @@ export function ImportExportModal({
             }}
             onDragLeave={() => setDragActive(false)}
             onDrop={handleDrop}
-            className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+            className={`rounded-sm border-2 border-dashed p-6 text-center transition-colors ${
               dragActive
                 ? 'border-gold bg-elevated'
                 : 'border-subtle bg-canvas/50 hover:border-gold/60'
@@ -315,7 +360,7 @@ export function ImportExportModal({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg border border-gold bg-gold/15 px-4 py-2 text-sm font-semibold text-gold transition-colors hover:bg-gold/25"
+              className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-sm border border-gold bg-gold/15 px-4 py-2 text-sm font-semibold text-gold transition-colors hover:bg-gold/25"
             >
               <Upload className="h-4 w-4" aria-hidden="true" />
               Elegir archivo JSON
@@ -333,12 +378,12 @@ export function ImportExportModal({
               onChange={(e) => void validateText(e.target.value)}
               spellCheck={false}
               placeholder='{"schemaVersion": 1, "bundleType": "player_sync", ...}'
-              className="w-full rounded-lg border border-subtle bg-canvas p-3 font-mono text-sm text-text-primary placeholder:text-text-muted"
+              className="w-full rounded-sm border border-subtle bg-canvas p-3 font-mono text-sm text-text-primary placeholder:text-text-muted"
             />
           </div>
 
           {validationError ? (
-            <div role="alert" className="rounded-xl border border-crimson/50 bg-crimson/10 p-4 text-sm">
+            <div role="alert" className="rounded-sm border border-crimson/50 bg-crimson/10 p-4 text-sm">
               <div className="flex items-start gap-2.5 font-semibold text-crimson">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{validationError}</span>
@@ -356,7 +401,7 @@ export function ImportExportModal({
           ) : null}
 
           {preview && validatedBundle ? (
-            <div className="rounded-xl border border-emerald/50 bg-emerald/10 p-4">
+            <div className="rounded-sm border border-emerald/50 bg-emerald/10 p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-emerald">
                 <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>JSON validado · {BUNDLE_TYPE_LABELS[preview.bundleType]}</span>
@@ -365,16 +410,16 @@ export function ImportExportModal({
                 Campaña: <strong>{preview.campaignTitle}</strong> ({preview.isNewCampaign ? 'nueva en este navegador' : 'actualización sobre campaña existente'})
               </p>
               <p className="mt-1 text-sm text-text-muted">{preview.summaryMessage}</p>
-              {preview.bundleType === 'standalone_character' ? (
+              {preview.bundleType === 'standalone_character' || preview.bundleType === 'granular_export' ? (
                 <div className="mt-3">
                   <label htmlFor="standalone-dest" className="mb-1 block text-xs font-medium text-text-primary">
-                    Dónde guardar este personaje importado
+                    Dónde guardar este elemento importado
                   </label>
                   <select
                     id="standalone-dest"
                     value={standaloneTargetCampaignId}
                     onChange={(e) => setStandaloneTargetCampaignId(e.target.value)}
-                    className="min-h-9 w-full rounded-lg border border-subtle bg-surface px-2.5 text-xs text-text-primary"
+                    className="min-h-9 w-full rounded-sm border border-subtle bg-surface px-2.5 text-xs text-text-primary"
                   >
                     <option value={VAULT_CAMPAIGN_ID}>Bóveda Personal (sin campaña asignada)</option>
                     {campaigns.map((camp) => (
@@ -386,25 +431,25 @@ export function ImportExportModal({
                 </div>
               ) : null}
               <dl className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                <div className="rounded-lg border border-subtle bg-surface p-2">
+                <div className="rounded-sm border border-subtle bg-surface p-2">
                   <dt className="text-text-muted">Sesiones entrantes</dt>
                   <dd className="mt-0.5 text-base font-semibold text-text-primary">
                     {preview.incomingSessionsCount}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-subtle bg-surface p-2">
+                <div className="rounded-sm border border-subtle bg-surface p-2">
                   <dt className="text-text-muted">Lore entrante</dt>
                   <dd className="mt-0.5 text-base font-semibold text-text-primary">
                     {preview.incomingLoreCount}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-subtle bg-surface p-2">
+                <div className="rounded-sm border border-subtle bg-surface p-2">
                   <dt className="text-text-muted">Notas locales intactas</dt>
                   <dd className="mt-0.5 text-base font-semibold text-emerald">
                     {preview.preservedPlayerNotesCount}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-subtle bg-surface p-2">
+                <div className="rounded-sm border border-subtle bg-surface p-2">
                   <dt className="text-text-muted">PJ protegido</dt>
                   <dd className="mt-0.5 truncate text-sm font-semibold text-gold">
                     {preview.preservedLocalCharacters.length > 0
@@ -418,7 +463,7 @@ export function ImportExportModal({
                 <button
                   type="button"
                   onClick={() => void validateText('')}
-                  className="min-h-10 rounded-lg border border-subtle bg-surface px-4 text-sm font-medium text-text-muted hover:text-text-primary"
+                  className="min-h-10 rounded-sm border border-subtle bg-surface px-4 text-sm font-medium text-text-muted hover:text-text-primary"
                 >
                   Limpiar
                 </button>
@@ -426,7 +471,7 @@ export function ImportExportModal({
                   type="button"
                   disabled={isImporting}
                   onClick={() => void handleConfirmImport()}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-gold px-5 text-sm font-semibold text-[#11131a] transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   {isImporting ? 'Fusionando...' : 'Confirmar importación'}
                 </button>
@@ -435,14 +480,14 @@ export function ImportExportModal({
           ) : null}
         </div>
       ) : !activeCampaign ? (
-        <p className="rounded-lg border border-subtle bg-elevated p-4 text-sm text-text-muted">
+        <p className="rounded-sm border border-subtle bg-elevated p-4 text-sm text-text-muted">
           Crea o carga primero una campaña para poder exportarla a JSON.
         </p>
       ) : (
         <div className="space-y-4">
           {activeCampaign.role === 'dm' ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col justify-between rounded-xl border border-gold/40 bg-elevated p-4">
+              <div className="flex flex-col justify-between rounded-sm border border-gold/40 bg-elevated p-4">
                 <div>
                   <div className="flex items-center gap-2 font-semibold text-gold">
                     <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -455,13 +500,13 @@ export function ImportExportModal({
                 <button
                   type="button"
                   onClick={() => void generatePlayerSync()}
-                  className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a] hover:opacity-90"
+                  className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
                 >
                   Generar paquete público
                 </button>
               </div>
 
-              <div className="flex flex-col justify-between rounded-xl border border-crimson/40 bg-elevated p-4">
+              <div className="flex flex-col justify-between rounded-sm border border-crimson/40 bg-elevated p-4">
                 <div>
                   <div className="flex items-center gap-2 font-semibold text-crimson">
                     <Lock className="h-4 w-4" aria-hidden="true" />
@@ -474,14 +519,14 @@ export function ImportExportModal({
                 <button
                   type="button"
                   onClick={() => void generateDmBackup()}
-                  className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-crimson bg-crimson/15 px-4 text-sm font-semibold text-crimson hover:bg-crimson/25"
+                  className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-sm border border-crimson bg-crimson/15 px-4 text-sm font-semibold text-crimson hover:bg-crimson/25"
                 >
                   Generar respaldo DM
                 </button>
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-arcane/50 bg-elevated p-4 space-y-3">
+            <div className="rounded-sm border border-arcane/50 bg-elevated p-4 space-y-3">
               <div className="flex items-center gap-2 font-semibold text-arcane">
                 <UserRound className="h-4 w-4" aria-hidden="true" />
                 <span>Exportar Mi Personaje y Notas al DM</span>
@@ -497,7 +542,7 @@ export function ImportExportModal({
                   id="return-char-select"
                   value={selectedReturnCharId}
                   onChange={(e) => setSelectedReturnCharId(e.target.value)}
-                  className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-sm text-text-primary"
+                  className="w-full rounded-sm border border-subtle bg-canvas px-3 py-2 text-sm text-text-primary"
                 >
                   {characters.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -511,7 +556,7 @@ export function ImportExportModal({
                   <legend className="text-xs font-medium text-text-primary">
                     Notas personales que deseas incluir
                   </legend>
-                  <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-subtle bg-canvas p-2">
+                  <div className="max-h-36 space-y-1 overflow-y-auto rounded-sm border border-subtle bg-canvas p-2">
                     {playerNotes.map((note) => (
                       <label key={note.id} className="flex items-center gap-2 text-xs text-text-primary">
                         <input
@@ -531,7 +576,7 @@ export function ImportExportModal({
                   type="button"
                   disabled={!selectedReturnCharId}
                   onClick={() => void generateCharacterReturn()}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a] disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   Preparar JSON para el DM
                 </button>
@@ -539,7 +584,7 @@ export function ImportExportModal({
                   type="button"
                   disabled={!selectedReturnCharId}
                   onClick={() => void generateStandaloneExport()}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gold/50 bg-gold/15 px-4 text-sm font-semibold text-gold disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-gold/50 bg-gold/15 px-4 text-sm font-semibold text-gold disabled:opacity-50"
                 >
                   Exportar ficha portátil
                 </button>
@@ -548,13 +593,13 @@ export function ImportExportModal({
           )}
 
           {exportError ? (
-            <div role="alert" className="rounded-lg border border-crimson/50 bg-crimson/10 p-3 text-sm text-crimson">
+            <div role="alert" className="rounded-sm border border-crimson/50 bg-crimson/10 p-3 text-sm text-crimson">
               {exportError}
             </div>
           ) : null}
 
           {exportBundle ? (
-            <div className="space-y-3 rounded-xl border border-subtle bg-canvas/60 p-4">
+            <div className="space-y-3 rounded-sm border border-subtle bg-canvas/60 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-semibold text-text-primary">
@@ -567,7 +612,7 @@ export function ImportExportModal({
                   <button
                     type="button"
                     onClick={() => downloadJsonFile(exportFilename, exportBundle)}
-                    className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-gold px-3.5 py-2 text-sm font-semibold text-[#11131a] hover:opacity-90"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-3.5 py-2 text-sm font-semibold text-white hover:opacity-90"
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                     Descargar .json
@@ -576,7 +621,7 @@ export function ImportExportModal({
               </div>
 
               {exportStats ? (
-                <div className="rounded-lg border border-emerald/40 bg-emerald/10 p-3 text-xs text-text-primary">
+                <div className="rounded-sm border border-emerald/40 bg-emerald/10 p-3 text-xs text-text-primary">
                   <p className="font-semibold text-emerald">
                     Auditoría de privacidad verificada con Zod (PlayerSyncBundleSchema.strict())
                   </p>
@@ -601,13 +646,115 @@ export function ImportExportModal({
                   role="region"
                   aria-labelledby="export-preview-caption"
                   tabIndex={0}
-                  className="max-h-60 overflow-auto rounded-lg border border-subtle bg-surface p-3 font-mono text-xs text-text-primary"
+                  className="max-h-60 overflow-auto rounded-sm border border-subtle bg-surface p-3 font-mono text-xs text-text-primary"
                 >
                   <code>{serializedExport}</code>
                 </pre>
               </figure>
             </div>
           ) : null}
+
+          {/* Exportación granular */}
+          {activeCampaign.role === 'dm' && (encounters.length > 0 || lore.length > 0) ? (
+            <div className="space-y-2 rounded-sm border border-subtle bg-elevated/50 p-3.5 text-xs">
+              <p className="font-semibold text-gold">Exportación Granular (un solo elemento)</p>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <select
+                  aria-label="Tipo de elemento a exportar"
+                  value={granularType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as 'encounter' | 'map_prefab' | 'lore';
+                    setGranularType(nextType);
+                    setGranularId(nextType === 'lore' ? (lore[0]?.id ?? '') : (encounters[0]?.id ?? ''));
+                  }}
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2"
+                >
+                  <option value="encounter">Combate individual</option>
+                  <option value="map_prefab">Prefab de mapa</option>
+                  <option value="lore">Entrada de Enciclopedia</option>
+                </select>
+                <select
+                  aria-label="Elemento concreto a exportar"
+                  value={granularId}
+                  onChange={(e) => setGranularId(e.target.value)}
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2"
+                >
+                  {granularType === 'lore'
+                    ? lore.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)
+                    : encounters.map((enc) => <option key={enc.id} value={enc.id}>{enc.name}</option>)}
+                </select>
+                <button
+                  type="button"
+                  disabled={!granularId}
+                  onClick={() => void generateGranularExport()}
+                  className="min-h-9 rounded-sm border border-gold/50 bg-gold/15 px-3 font-semibold text-gold disabled:opacity-40"
+                >
+                  Exportar elemento
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Snapshots locales automáticos (IndexedDB) */}
+          <div className="space-y-2 rounded-sm border border-subtle bg-elevated/40 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1.5 font-semibold text-text-primary">
+                <History className="h-4 w-4 text-gold" aria-hidden="true" />
+                Snapshots locales de seguridad ({snapshots.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  void createCampaignSnapshot(db, activeCampaign.id, 'Snapshot manual').then(() =>
+                    reloadSnapshots(),
+                  );
+                }}
+                className="min-h-7 rounded border border-gold/40 bg-gold/15 px-2.5 text-[11px] font-semibold text-gold"
+              >
+                Crear snapshot ahora
+              </button>
+            </div>
+            {snapshots.length === 0 ? (
+              <p className="text-text-muted">Se crean automáticamente antes de borrar campañas o importar merges.</p>
+            ) : (
+              <ul className="max-h-36 space-y-1 overflow-y-auto">
+                {snapshots.map((snap) => (
+                  <li key={snap.id} className="flex items-center justify-between gap-2 rounded-sm border border-subtle bg-surface px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-text-primary">{snap.campaignTitle}</p>
+                      <p className="text-[10px] text-text-muted">
+                        {snap.reason} · {new Date(snap.createdAt).toLocaleString('es-ES')}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void restoreCampaignSnapshot(db, snap.id).then((res) => {
+                            onImported(res.campaignId, `Snapshot restaurado: "${res.campaignTitle}".`, res.bundleType);
+                            onClose();
+                          });
+                        }}
+                        className="min-h-6 rounded-sm bg-gold px-2 text-[10px] font-bold text-white hover:opacity-90"
+                      >
+                        Restaurar
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Eliminar snapshot ${snap.campaignTitle}`}
+                        onClick={() => {
+                          void deleteCampaignSnapshot(db, snap.id).then(() => reloadSnapshots());
+                        }}
+                        className="rounded p-1 text-text-muted hover:text-crimson"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
     </ModalDialog>

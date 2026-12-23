@@ -19,10 +19,13 @@ import {
   Ruler,
   Shield,
   Skull,
+  Sparkles,
   Trash2,
   X,
-} from 'lucide-react';
+  ZoomIn,
+} from './icons.tsx';
 import {
+  type AoeShape,
   type EncounterCombatant,
   type EncounterDoc,
   type EncounterTerrainItem,
@@ -31,6 +34,7 @@ import {
   type TerrainElementIcon,
   type TerrainKind,
   type TerrainTexture,
+  AOE_SHAPE_LABELS,
   COVER_LEVEL_LABELS,
   GRID_CELLS_BY_SIZE,
   TERRAIN_ELEMENT_ICON_LABELS,
@@ -52,12 +56,15 @@ import {
   calculateMoveCost,
   cellKey,
   columnLabel,
+  computeAoeCells,
+  computePartyLineOfSightCells,
   getBrushCells,
   getCombatantOccupiedCells,
   getTerrainOccupiedCells,
   isBloodied,
   isEntityHiddenByFog,
   measureGridDistanceFt,
+  traceMovementPath,
 } from '../domain/tacticalGrid.ts';
 
 export type GridTool =
@@ -66,7 +73,8 @@ export type GridTool =
   | 'place_monster'
   | 'fog_paint'
   | 'fog_reveal'
-  | 'measure';
+  | 'measure'
+  | 'aoe';
 
 interface TacticalBattleGridProps {
   encounter: EncounterDoc;
@@ -93,6 +101,7 @@ interface TacticalBattleGridProps {
     terrainId: string,
     patch: { customColor?: string; texture?: TerrainTexture; icon?: TerrainElementIcon },
   ) => void;
+  onApplyAoeDamage?: (combatantIds: string[], damage: number) => void;
   availableInteriorIds?: ReadonlySet<string>;
   onEnterInterior: (encounterId: string) => void;
   onCreateInteriorForTerrain: (terrainId: string) => void;
@@ -150,6 +159,7 @@ export function TacticalBattleGrid({
   onToggleTerrainVisibility,
   onUpdateTerrainDescription,
   onUpdateTerrainAppearance,
+  onApplyAoeDamage,
   availableInteriorIds,
   onEnterInterior,
   onCreateInteriorForTerrain,
@@ -171,6 +181,17 @@ export function TacticalBattleGrid({
   const [editDescDraft, setEditDescDraft] = useState<string>('');
   const [editDmNotesDraft, setEditDmNotesDraft] = useState<string>('');
   const [editingTerrainId, setEditingTerrainId] = useState<string | null>(null);
+
+  // Zoom, ruta/arrastre de tokens y plantillas AoE
+  const [zoomPct, setZoomPct] = useState<75 | 100 | 125 | 150>(100);
+  const [hoveredCell, setHoveredCell] = useState<{ x: number; y: number } | null>(null);
+  const [draggedCombatantId, setDraggedCombatantId] = useState<string | null>(null);
+  const [aoeShape, setAoeShape] = useState<AoeShape>('sphere');
+  const [aoeSizeFt, setAoeSizeFt] = useState<number>(20);
+  const [aoeOrigin, setAoeOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [aoeTarget, setAoeTarget] = useState<{ x: number; y: number } | null>(null);
+  const [aoeDamageInput, setAoeDamageInput] = useState<number>(14);
+  const [aoeColor, setAoeColor] = useState<string>('#f97316');
 
   const fogSet = useMemo(
     () => localFogPreview ?? new Set(encounter.fogCells),
@@ -248,6 +269,80 @@ export function TacticalBattleGrid({
     ? (encounter.combatants.find((c) => c.id === selectedCombatantId) ?? null)
     : null;
 
+  const movingCombatant = draggedCombatantId
+    ? (encounter.combatants.find((c) => c.id === draggedCombatantId) ?? null)
+    : selectedCombatant;
+
+  const pathPreview = useMemo(() => {
+    if (activeTool !== 'select' || !movingCombatant || !hoveredCell || !canEdit) return null;
+    if (movingCombatant.gridX === undefined || movingCombatant.gridY === undefined) return null;
+    if (hoveredCell.x === movingCombatant.gridX && hoveredCell.y === movingCombatant.gridY) {
+      return null;
+    }
+    return traceMovementPath({
+      mover: movingCombatant,
+      to: hoveredCell,
+      allCombatants: encounter.combatants,
+      cols,
+      rows,
+      cellSizeFt: encounter.cellSizeFt,
+      difficultSet: terrainMaps.difficultSet,
+      blockingSet: terrainMaps.blockingSet,
+    });
+  }, [activeTool, movingCombatant, hoveredCell, canEdit, encounter.combatants, encounter.cellSizeFt, cols, rows, terrainMaps]);
+
+  const pathCellSet = useMemo(() => {
+    const s = new Set<string>();
+    if (!pathPreview) return s;
+    for (const p of pathPreview.path) s.add(cellKey(p.x, p.y));
+    return s;
+  }, [pathPreview]);
+
+  const aoeCells = useMemo(() => {
+    if (activeTool !== 'aoe' || !aoeOrigin) return [];
+    const target = aoeTarget ?? hoveredCell ?? aoeOrigin;
+    return computeAoeCells({
+      shape: aoeShape,
+      origin: aoeOrigin,
+      target,
+      sizeFt: aoeSizeFt,
+      cellSizeFt: encounter.cellSizeFt,
+      cols,
+      rows,
+    });
+  }, [activeTool, aoeOrigin, aoeTarget, hoveredCell, aoeShape, aoeSizeFt, encounter.cellSizeFt, cols, rows]);
+
+  const aoeCellSet = useMemo(() => new Set(aoeCells.map((p) => cellKey(p.x, p.y))), [aoeCells]);
+
+  const aoeHitCombatants = useMemo(() => {
+    if (aoeCellSet.size === 0) return [];
+    return encounter.combatants.filter((c) => {
+      if (hideDmSecrets && c.visibility !== 'public') return false;
+      const cells = getCombatantOccupiedCells(c);
+      return cells.some((p) => aoeCellSet.has(cellKey(p.x, p.y)));
+    });
+  }, [aoeCellSet, encounter.combatants, hideDmSecrets]);
+
+  const handleRevealPartyLos = () => {
+    const pcs = encounter.combatants.filter((c) => c.kind === 'pc' || c.kind === 'ally');
+    if (pcs.length === 0) {
+      onNotify('Añade al menos un PJ al mapa para calcular la línea de visión.');
+      return;
+    }
+    const visible = computePartyLineOfSightCells({
+      pcs,
+      radiusCells: 12,
+      cols,
+      rows,
+      blockingSet: terrainMaps.blockingSet,
+    });
+    const nextFog = encounter.fogCells.filter((k) => !visible.has(k));
+    onUpdateFogCells(nextFog, encounter.fogEnabled);
+    onNotify(`Visión de los PJ revelada (${visible.size} casillas visibles respetando muros).`);
+  };
+
+  const cellMinRem = zoomPct === 75 ? '1.75rem' : zoomPct === 100 ? '2.25rem' : zoomPct === 125 ? '2.85rem' : '3.4rem';
+
   const applyFogAt = useCallback(
     (x: number, y: number, mode: 'paint' | 'reveal') => {
       if (!canEdit) return;
@@ -294,6 +389,15 @@ export function TacticalBattleGrid({
     }
     if (activeTool === 'place_monster' && canEdit) {
       onPlaceMonsterAt(x, y);
+      return;
+    }
+    if (activeTool === 'aoe') {
+      if (!aoeOrigin || (aoeOrigin && aoeTarget)) {
+        setAoeOrigin({ x, y });
+        setAoeTarget(null);
+      } else {
+        setAoeTarget({ x, y });
+      }
       return;
     }
     if (activeTool === 'measure') {
@@ -436,6 +540,7 @@ export function TacticalBattleGrid({
     { id: 'fog_paint', label: 'Añadir niebla', icon: CloudFog, dmOnly: true },
     { id: 'fog_reveal', label: 'Revelar niebla', icon: Eraser, dmOnly: true },
     { id: 'measure', label: 'Medir', icon: Ruler, dmOnly: false },
+    { id: 'aoe', label: 'Plantilla AoE', icon: Sparkles, dmOnly: false },
   ];
 
   return (
@@ -444,7 +549,7 @@ export function TacticalBattleGrid({
       <div
         role="toolbar"
         aria-label="Herramientas del mapa táctico"
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-subtle bg-elevated/80 p-2 text-xs"
+        className="flex flex-wrap items-center gap-2 rounded-sm border border-subtle bg-elevated/80 p-2 text-xs"
       >
         <div role="group" aria-label="Modos de interacción" className="flex flex-wrap gap-1">
           {toolItems
@@ -463,8 +568,12 @@ export function TacticalBattleGrid({
                       setMeasureOrigin(null);
                       setMeasureTarget(null);
                     }
+                    if (tool.id !== 'aoe') {
+                      setAoeOrigin(null);
+                      setAoeTarget(null);
+                    }
                   }}
-                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 font-medium transition-colors ${
+                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-sm border px-2.5 font-medium transition-colors ${
                     active
                       ? 'border-gold bg-gold/20 text-gold'
                       : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
@@ -482,7 +591,7 @@ export function TacticalBattleGrid({
             <span role="separator" aria-orientation="vertical" className="hidden h-5 w-px border-r border-subtle sm:inline-block" />
             <div role="group" aria-label="Controles de niebla de guerra" className="flex flex-wrap items-center gap-1.5">
               {(activeTool === 'fog_paint' || activeTool === 'fog_reveal') ? (
-                <div className="flex items-center gap-1 rounded-lg border border-subtle bg-surface px-1.5 py-0.5">
+                <div className="flex items-center gap-1 rounded-sm border border-subtle bg-surface px-1.5 py-0.5">
                   <span className="text-[11px] text-text-muted">Pincel:</span>
                   {([1, 3, 5] as const).map((sz) => (
                     <button
@@ -492,7 +601,7 @@ export function TacticalBattleGrid({
                       onClick={() => onChangeFogBrushSize(sz)}
                       className={`min-h-6 rounded px-1.5 font-mono text-[11px] ${
                         fogBrushSize === sz
-                          ? 'bg-gold text-[#11131a] font-bold'
+                          ? 'bg-gold text-white font-bold'
                           : 'text-text-muted hover:text-text-primary'
                       }`}
                     >
@@ -508,7 +617,7 @@ export function TacticalBattleGrid({
                 onClick={() =>
                   onUpdateFogCells(encounter.fogCells, !encounter.fogEnabled)
                 }
-                className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 font-medium ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-sm border px-2.5 font-medium ${
                   encounter.fogEnabled
                     ? 'border-arcane bg-arcane/20 text-arcane'
                     : 'border-subtle bg-surface text-text-muted'
@@ -520,27 +629,132 @@ export function TacticalBattleGrid({
               <button
                 type="button"
                 onClick={() => onUpdateFogCells(buildAllFogCells(cols, rows), true)}
-                className="min-h-8 rounded-lg border border-subtle bg-surface px-2 text-[11px] text-text-muted hover:border-gold hover:text-text-primary"
+                className="min-h-8 rounded-sm border border-subtle bg-surface px-2 text-[11px] text-text-muted hover:border-gold hover:text-text-primary"
               >
                 Cubrir todo
               </button>
               <button
                 type="button"
                 onClick={() => onUpdateFogCells([], encounter.fogEnabled)}
-                className="min-h-8 rounded-lg border border-subtle bg-surface px-2 text-[11px] text-text-muted hover:border-gold hover:text-text-primary"
+                className="min-h-8 rounded-sm border border-subtle bg-surface px-2 text-[11px] text-text-muted hover:border-gold hover:text-text-primary"
               >
                 Revelar todo
+              </button>
+              <button
+                type="button"
+                onClick={handleRevealPartyLos}
+                className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-emerald/40 bg-emerald/10 px-2 text-[11px] font-medium text-emerald hover:bg-emerald/20"
+              >
+                <Eye className="h-3 w-3" aria-hidden="true" />
+                Visión PJ
               </button>
             </div>
           </>
         ) : null}
+
+        <span role="separator" aria-orientation="vertical" className="hidden h-5 w-px border-r border-subtle sm:inline-block" />
+        <div role="group" aria-label="Zoom de cuadrícula" className="flex items-center gap-1">
+          <ZoomIn className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />
+          {([75, 100, 125, 150] as const).map((z) => (
+            <button
+              key={z}
+              type="button"
+              aria-pressed={zoomPct === z}
+              onClick={() => setZoomPct(z)}
+              className={`min-h-7 rounded px-1.5 font-mono text-[10px] ${
+                zoomPct === z
+                  ? 'bg-gold text-white font-bold'
+                  : 'border border-subtle bg-surface text-text-muted hover:text-text-primary'
+              }`}
+            >
+              {z}%
+            </button>
+          ))}
+        </div>
       </div>
+
+      {/* Controles de plantilla de área de conjuro (AoE) */}
+      {activeTool === 'aoe' ? (
+        <div className="space-y-2 rounded-sm border border-gold/40 bg-gold/10 p-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="aoe-shape" className="visually-hidden">Forma de área</label>
+            <select
+              id="aoe-shape"
+              value={aoeShape}
+              onChange={(e) => setAoeShape(e.target.value as AoeShape)}
+              className="min-h-8 rounded-sm border border-subtle bg-canvas px-2 text-xs"
+            >
+              {(Object.keys(AOE_SHAPE_LABELS) as AoeShape[]).map((sh) => (
+                <option key={sh} value={sh}>{AOE_SHAPE_LABELS[sh]}</option>
+              ))}
+            </select>
+            <label htmlFor="aoe-size" className="visually-hidden">Tamaño en pies</label>
+            <select
+              id="aoe-size"
+              value={aoeSizeFt}
+              onChange={(e) => setAoeSizeFt(Number(e.target.value))}
+              className="min-h-8 rounded-sm border border-subtle bg-canvas px-2 text-xs"
+            >
+              {[10, 15, 20, 30, 40, 60].map((ft) => (
+                <option key={ft} value={ft}>{ft} pies ({Math.round(ft * 0.3 * 10) / 10} m)</option>
+              ))}
+            </select>
+            <label htmlFor="aoe-color" className="visually-hidden">Color de plantilla</label>
+            <input
+              id="aoe-color"
+              type="color"
+              value={aoeColor}
+              onChange={(e) => setAoeColor(e.target.value)}
+              className="h-7 w-9 cursor-pointer rounded border border-subtle bg-transparent"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setAoeOrigin(null);
+                setAoeTarget(null);
+              }}
+              className="min-h-8 rounded-sm border border-subtle bg-surface px-2.5 text-[11px] hover:border-gold"
+            >
+              Limpiar área
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span>
+              {!aoeOrigin
+                ? 'Pulsa una casilla de origen para proyectar el conjuro.'
+                : aoeHitCombatants.length === 0
+                  ? `Área proyectada (${aoeCells.length} casillas). Sin objetivos dentro.`
+                  : `Objetivos dentro (${aoeHitCombatants.length}): ${aoeHitCombatants.map((c) => c.name).join(', ')}`}
+            </span>
+            {canEdit && onApplyAoeDamage && aoeHitCombatants.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="aoe-dmg" className="visually-hidden">Daño del área</label>
+                <input
+                  id="aoe-dmg"
+                  type="number"
+                  min={1}
+                  value={aoeDamageInput}
+                  onChange={(e) => setAoeDamageInput(Math.max(1, Number(e.target.value) || 1))}
+                  className="min-h-7 w-14 rounded border border-subtle bg-canvas px-1.5 text-center font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => onApplyAoeDamage(aoeHitCombatants.map((c) => c.id), aoeDamageInput)}
+                  className="min-h-7 rounded-sm bg-crimson px-2.5 font-semibold text-white hover:opacity-90"
+                >
+                  Aplicar -{aoeDamageInput} PG a todos
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {/* Indicador activo al colocar un enemigo (mutuamente excluyente con terreno) */}
       {canEdit && activeTool === 'place_monster' && pendingMonsterLabel ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-crimson/60 bg-crimson/15 px-3 py-2 text-xs text-text-primary"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-crimson/60 bg-crimson/15 px-3 py-2 text-xs text-text-primary"
         >
           <span className="inline-flex items-center gap-1.5 font-semibold text-crimson">
             <Skull className="h-4 w-4" aria-hidden="true" />
@@ -549,7 +763,7 @@ export function TacticalBattleGrid({
           <button
             type="button"
             onClick={onCancelPendingMonster}
-            className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-crimson/40 bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-crimson"
+            className="inline-flex min-h-7 items-center gap-1 rounded-sm border border-crimson/40 bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-crimson"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             Cancelar
@@ -574,9 +788,13 @@ export function TacticalBattleGrid({
                   ? 'Haz clic o arrastra sobre el mapa para cubrir casillas con niebla.'
                   : activeTool === 'fog_reveal'
                     ? 'Haz clic o arrastra sobre el mapa para revelar casillas ocultas.'
-                    : selectedCombatant
-                      ? `Token seleccionado: ${selectedCombatant.name} (vel. ${selectedCombatant.speedFt} pies). Pulsa una casilla libre para moverlo.`
-                      : `Cuadrícula ${cols}×${rows} (1 casilla = 1,5 m / ${encounter.cellSizeFt} pies). Usa flechas o clic para explorar.`}
+                    : activeTool === 'aoe'
+                      ? 'Modo Plantilla AoE: pulsa origen y dirección (o segundo clic para fijar).'
+                      : pathPreview && movingCombatant
+                        ? `Ruta ${movingCombatant.name}: ${pathPreview.moveCostFt} pies${pathPreview.entersDifficult ? ' [terreno difícil]' : ''}${pathPreview.blocked ? ' · BLOQUEADO' : ''}${pathPreview.opportunityAttackers.length > 0 ? ` · ¡ATAQUE DE OPORTUNIDAD: ${pathPreview.opportunityAttackers.join(', ')}!` : ''}`
+                        : selectedCombatant
+                          ? `Token seleccionado: ${selectedCombatant.name} (vel. ${selectedCombatant.speedFt} pies). Pulsa una casilla libre o arrastra para moverlo.`
+                          : `Cuadrícula ${cols}×${rows} (1 casilla = 1,5 m / ${encounter.cellSizeFt} pies). Arrastra tokens o usa flechas.`}
         </p>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <span className="inline-flex items-center gap-1">
@@ -597,12 +815,12 @@ export function TacticalBattleGrid({
       </div>
 
       {/* Cuadrícula táctica 2D */}
-      <div className="overflow-auto rounded-2xl border border-subtle bg-canvas p-2 shadow-inner">
+      <div className="overflow-auto rounded-sm border border-subtle bg-canvas p-2">
         <div className="inline-block min-w-full">
           {/* Cabecera columnas */}
           <div
             className="grid gap-px pb-1 pl-7"
-            style={{ gridTemplateColumns: `repeat(${cols}, minmax(2.25rem, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(${cellMinRem}, 1fr))` }}
             aria-hidden="true"
           >
             {Array.from({ length: cols }, (_, x) => (
@@ -617,10 +835,20 @@ export function TacticalBattleGrid({
             role="grid"
             aria-label={`Mapa táctico de ${encounter.name}`}
             onKeyDown={handleGridKeyDown}
-            className={`rounded-lg border border-subtle/80 p-1 ${THEME_CLASSES[encounter.mapTheme]}`}
+            onMouseLeave={() => setHoveredCell(null)}
+            className={`relative overflow-hidden rounded-sm border border-subtle/80 p-1 ${THEME_CLASSES[encounter.mapTheme]}`}
           >
+            {encounter.backgroundImageDataUrl ? (
+              <img
+                src={encounter.backgroundImageDataUrl}
+                alt=""
+                aria-hidden="true"
+                style={{ opacity: encounter.backgroundOpacity ?? 0.65 }}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              />
+            ) : null}
             {Array.from({ length: rows }, (_, y) => (
-              <div key={y} role="row" className="flex items-stretch gap-px">
+              <div key={y} role="row" className="relative z-10 flex items-stretch gap-px">
                 <div
                   aria-hidden="true"
                   className="flex w-6 shrink-0 items-center justify-center font-mono text-[10px] text-text-muted"
@@ -629,7 +857,7 @@ export function TacticalBattleGrid({
                 </div>
                 <div
                   className="grid flex-1 gap-px"
-                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(2.25rem, 1fr))` }}
+                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(${cellMinRem}, 1fr))` }}
                 >
                   {Array.from({ length: cols }, (_, x) => {
                     const k = cellKey(x, y);
@@ -646,6 +874,8 @@ export function TacticalBattleGrid({
                     const isMeasureEnd =
                       (measureOrigin?.x === x && measureOrigin?.y === y) ||
                       (measureTarget?.x === x && measureTarget?.y === y);
+                    const isInAoe = aoeCellSet.has(k);
+                    const isInPath = pathCellSet.has(k);
 
                     const hideFromPlayer = hideDmSecrets && fogged;
                     const bloodied = occupant ? isBloodied(occupant.hpCurrent, occupant.hpMax) : false;
@@ -713,7 +943,45 @@ export function TacticalBattleGrid({
                         aria-selected={isSelectedComb || isSelectedTer}
                         style={terrainStyle}
                         onPointerDown={(e) => handlePointerDown(e, x, y)}
-                        onPointerEnter={() => handlePointerEnter(x, y)}
+                        onPointerEnter={() => {
+                          handlePointerEnter(x, y);
+                          setHoveredCell({ x, y });
+                        }}
+                        onDragOver={(e) => {
+                          if (canEdit && activeTool === 'select' && draggedCombatantId) {
+                            e.preventDefault();
+                            setHoveredCell({ x, y });
+                          }
+                        }}
+                        onDrop={(e) => {
+                          if (!canEdit || activeTool !== 'select' || !draggedCombatantId) return;
+                          e.preventDefault();
+                          const dragged = encounter.combatants.find((c) => c.id === draggedCombatantId);
+                          setDraggedCombatantId(null);
+                          if (!dragged) return;
+                          const move = traceMovementPath({
+                            mover: dragged,
+                            to: { x, y },
+                            allCombatants: encounter.combatants,
+                            cols,
+                            rows,
+                            cellSizeFt: encounter.cellSizeFt,
+                            difficultSet: terrainMaps.difficultSet,
+                            blockingSet: terrainMaps.blockingSet,
+                          });
+                          if (move.blocked) {
+                            onNotify('No se puede soltar allí: obstáculo sólido o fuera del tablero.');
+                            return;
+                          }
+                          onMoveCombatant(dragged.id, x, y);
+                          onNotify(
+                            `${dragged.name} → ${columnLabel(x)}${y + 1}: ${move.moveCostFt} pies${
+                              move.opportunityAttackers.length > 0
+                                ? ` · ¡Ataque de oportunidad de ${move.opportunityAttackers.join(', ')}!`
+                                : ''
+                            }`,
+                          );
+                        }}
                         onClick={() => {
                           if (activeTool !== 'fog_paint' && activeTool !== 'fog_reveal') {
                             handleCellAction(x, y);
@@ -745,8 +1013,17 @@ export function TacticalBattleGrid({
                             : ''
                         } ${
                           isMeasureEnd ? 'ring-2 ring-inset ring-cyan-400' : ''
+                        } ${
+                          isInPath ? 'ring-2 ring-inset ring-emerald/80' : ''
                         }`}
                       >
+                        {!hideFromPlayer && isInAoe ? (
+                          <span
+                            aria-hidden="true"
+                            style={{ backgroundColor: aoeColor }}
+                            className="pointer-events-none absolute inset-0 z-10 opacity-45 ring-1 ring-inset ring-white/60"
+                          />
+                        ) : null}
                         {/* Icono o etiqueta sutil solo si tiene nombre, es objeto/peligro, tiene icono o tiene interior */}
                         {!hideFromPlayer && topTerrain && !occupant && showTerrainLabel ? (
                           <span className="flex flex-col items-center justify-center rounded bg-black/45 px-0.5 py-0.5 text-center leading-none">
@@ -793,44 +1070,64 @@ export function TacticalBattleGrid({
                         {/* Token de combatiente */}
                         {!hideFromPlayer && occupant && combatantBg ? (
                           <span
+                            draggable={canEdit && activeTool === 'select' && isAnchor}
+                            onDragStart={(e) => {
+                              if (!canEdit || activeTool !== 'select') return;
+                              e.dataTransfer.setData('text/plain', occupant.id);
+                              setDraggedCombatantId(occupant.id);
+                              onSelectCombatant(occupant.id);
+                            }}
+                            onDragEnd={() => setDraggedCombatantId(null)}
                             style={{
                               backgroundColor: combatantBg,
                               color: combatantFg,
                               borderColor:
                                 bloodied && occupant.hpCurrent > 0 ? '#fcd34d' : combatantFg,
                             }}
-                            className={`relative z-10 flex h-[86%] w-[86%] flex-col items-center justify-center rounded-full border-2 font-bold leading-none shadow-md ${
+                            className={`relative z-10 flex h-[86%] w-[86%] flex-col items-center justify-center overflow-hidden rounded-full border-2 font-bold leading-none ${
+                              canEdit && activeTool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''
+                            } ${
                               isActiveTurn ? 'ring-2 ring-gold ring-offset-1 ring-offset-canvas' : ''
                             } ${isSelectedComb ? 'scale-105 ring-2 ring-white' : ''} ${
                               occupant.hpCurrent === 0 ? 'opacity-45 grayscale' : ''
                             }`}
                           >
-                            {isAnchor ? (
-                              showPcIcon && occupant.tokenIcon ? (
-                                <PcTokenIconGlyph icon={occupant.tokenIcon} className="h-3.5 w-3.5" />
-                              ) : (
-                                <span className="text-[10px]">
-                                  {occupant.name.slice(0, 2).toUpperCase()}
-                                </span>
-                              )
+                            {isAnchor && occupant.avatarDataUrl ? (
+                              <img
+                                src={occupant.avatarDataUrl}
+                                alt={occupant.name}
+                                className="h-full w-full object-cover"
+                              />
                             ) : (
-                              <span className="text-[10px]">·</span>
+                              <>
+                                {isAnchor ? (
+                                  showPcIcon && occupant.tokenIcon ? (
+                                    <PcTokenIconGlyph icon={occupant.tokenIcon} className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <span className="text-[10px]">
+                                      {occupant.name.slice(0, 2).toUpperCase()}
+                                    </span>
+                                  )
+                                ) : (
+                                  <span className="text-[10px]">·</span>
+                                )}
+                                {isAnchor ? (
+                                  <span className="mt-0.5 h-1 w-5 overflow-hidden rounded-sm bg-black/50">
+                                    <span
+                                      className={`block h-full ${
+                                        bloodied ? 'bg-amber-300' : 'bg-white'
+                                      }`}
+                                      style={{
+                                        width: `${Math.max(
+                                          0,
+                                          Math.min(100, Math.round((occupant.hpCurrent / occupant.hpMax) * 100)),
+                                        )}%`,
+                                      }}
+                                    />
+                                  </span>
+                                ) : null}
+                              </>
                             )}
-                            {isAnchor ? (
-                              <span className="mt-0.5 h-1 w-5 overflow-hidden rounded-full bg-black/50">
-                                <span
-                                  className={`block h-full ${
-                                    bloodied ? 'bg-amber-300' : 'bg-white'
-                                  }`}
-                                  style={{
-                                    width: `${Math.max(
-                                      0,
-                                      Math.min(100, Math.round((occupant.hpCurrent / occupant.hpMax) * 100)),
-                                    )}%`,
-                                  }}
-                                />
-                              </span>
-                            ) : null}
                           </span>
                         ) : null}
 
@@ -858,7 +1155,7 @@ export function TacticalBattleGrid({
 
       {/* Inspector de objeto / obstáculo seleccionado (muestra texto descriptivo) */}
       {selectedTerrain ? (
-        <article className="space-y-2 rounded-xl border border-gold/40 bg-elevated/70 p-3.5 text-xs">
+        <article className="space-y-2 rounded-sm border border-gold/40 bg-elevated/70 p-3.5 text-xs">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold text-text-primary">
@@ -897,7 +1194,7 @@ export function TacticalBattleGrid({
                       onEnterInterior(selectedTerrain.linkedEncounterId);
                     }
                   }}
-                  className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-gold px-2.5 text-[11px] font-semibold text-[#11131a] hover:opacity-90"
+                  className="inline-flex min-h-7 items-center gap-1 rounded-sm bg-gold px-2.5 text-[11px] font-semibold text-white hover:opacity-90"
                 >
                   <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   Entrar al interior
@@ -906,7 +1203,7 @@ export function TacticalBattleGrid({
                 <button
                   type="button"
                   onClick={() => onCreateInteriorForTerrain(selectedTerrain.id)}
-                  className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-gold/50 bg-gold/15 px-2.5 text-[11px] font-semibold text-gold hover:bg-gold/25"
+                  className="inline-flex min-h-7 items-center gap-1 rounded-sm border border-gold/50 bg-gold/15 px-2.5 text-[11px] font-semibold text-gold hover:bg-gold/25"
                 >
                   <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   Crear mapa interior
@@ -917,7 +1214,7 @@ export function TacticalBattleGrid({
                   <button
                     type="button"
                     onClick={() => onToggleTerrainVisibility(selectedTerrain.id)}
-                    className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium ${
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-sm px-2 text-[11px] font-medium ${
                       selectedTerrain.visibility === 'dm_only'
                         ? 'bg-crimson/20 text-crimson'
                         : 'bg-emerald/15 text-emerald'
@@ -967,7 +1264,7 @@ export function TacticalBattleGrid({
                 rows={2}
                 value={editDescDraft}
                 onChange={(e) => setEditDescDraft(e.target.value)}
-                className="w-full rounded-lg border border-subtle bg-canvas p-2 text-xs"
+                className="w-full rounded-sm border border-subtle bg-canvas p-2 text-xs"
               />
               <label htmlFor="edit-ter-dm" className="block text-[11px] font-medium text-crimson">
                 Notas secretas DM (opcional)
@@ -977,7 +1274,7 @@ export function TacticalBattleGrid({
                 rows={2}
                 value={editDmNotesDraft}
                 onChange={(e) => setEditDmNotesDraft(e.target.value)}
-                className="w-full rounded-lg border border-crimson/40 bg-canvas p-2 text-xs"
+                className="w-full rounded-sm border border-crimson/40 bg-canvas p-2 text-xs"
               />
               <button
                 type="button"
@@ -990,7 +1287,7 @@ export function TacticalBattleGrid({
                   setEditingTerrainId(null);
                   onNotify(`Descripción de "${selectedTerrain.name}" actualizada.`);
                 }}
-                className="min-h-8 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a]"
+                className="min-h-8 rounded-sm bg-gold px-3 text-xs font-semibold text-white"
               >
                 Guardar descripción
               </button>
@@ -1001,7 +1298,7 @@ export function TacticalBattleGrid({
                 {selectedTerrain.description || 'Sin descripción registrada.'}
               </p>
               {canEdit && selectedTerrain.dmNotes ? (
-                <p className="rounded-lg border border-crimson/35 bg-crimson/10 p-2 text-crimson">
+                <p className="rounded-sm border border-crimson/35 bg-crimson/10 p-2 text-crimson">
                   <strong>Nota DM:</strong> {selectedTerrain.dmNotes}
                 </p>
               ) : null}
@@ -1034,7 +1331,7 @@ export function TacticalBattleGrid({
                             texture: e.target.value as TerrainTexture,
                           })
                         }
-                        className="min-h-8 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                        className="min-h-8 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                       >
                         {TERRAIN_TEXTURE_KEYS.map((tex) => (
                           <option key={tex} value={tex}>
@@ -1059,7 +1356,7 @@ export function TacticalBattleGrid({
                             icon: nextIcon === 'none' ? undefined : nextIcon,
                           });
                         }}
-                        className="min-h-8 w-full rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                        className="min-h-8 w-full rounded-sm border border-subtle bg-canvas px-2 text-xs"
                       >
                         {TERRAIN_ICON_KEYS.map((ic) => (
                           <option key={ic} value={ic}>

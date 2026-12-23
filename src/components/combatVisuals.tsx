@@ -34,7 +34,7 @@ import {
   Wand2,
   Wine,
   Zap,
-} from 'lucide-react';
+} from './icons.tsx';
 import type {
   CoverLevel,
   EncounterCombatant,

@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { BookOpen, ScrollText, Search, StickyNote, Swords, Target, UserRound } from 'lucide-react';
+import { BookOpen, MapPin, ScrollText, Search, Sparkles, StickyNote, Swords, Target, UserRound } from './icons.tsx';
 import type {
   CampaignDoc,
   CharacterDoc,
@@ -12,7 +12,15 @@ import { LORE_CATEGORY_LABELS, TERRAIN_KIND_LABELS } from '../domain/schemas.ts'
 import { getTerrainOccupiedCells, isEntityHiddenByFog } from '../domain/tacticalGrid.ts';
 import { ModalDialog } from './ModalDialog.tsx';
 
-export type AppSection = 'overview' | 'sessions' | 'lore' | 'party' | 'combat' | 'characters';
+export type AppSection =
+  | 'overview'
+  | 'sessions'
+  | 'lore'
+  | 'maps'
+  | 'party'
+  | 'combat'
+  | 'dm_toolkit'
+  | 'characters';
 
 interface SearchResultItem {
   id: string;
@@ -69,6 +77,44 @@ export function GlobalSearchModal({
           icon: Target,
         });
       }
+
+      for (const pin of campaign.worldMap?.pins ?? []) {
+        if (hideDmSecrets && pin.visibility === 'dm_only') continue;
+        all.push({
+          id: pin.id,
+          section: 'maps',
+          kindLabel: 'Pin de Mapa',
+          title: pin.title,
+          snippet: pin.note ?? LORE_CATEGORY_LABELS[pin.category],
+          isSecret: pin.visibility === 'dm_only',
+          icon: MapPin,
+        });
+      }
+
+      for (const mapEntry of campaign.worldMaps ?? []) {
+        if (hideDmSecrets && mapEntry.visibility === 'dm_only') continue;
+        all.push({
+          id: mapEntry.id,
+          section: 'maps',
+          kindLabel: 'Mapa',
+          title: mapEntry.title,
+          snippet: mapEntry.description ?? `${mapEntry.pins.length} pines`,
+          isSecret: mapEntry.visibility === 'dm_only',
+          icon: MapPin,
+        });
+        for (const pin of mapEntry.pins) {
+          if (hideDmSecrets && pin.visibility === 'dm_only') continue;
+          all.push({
+            id: `${mapEntry.id}-${pin.id}`,
+            section: 'maps',
+            kindLabel: `Pin · ${mapEntry.title}`,
+            title: pin.title,
+            snippet: pin.note ?? LORE_CATEGORY_LABELS[pin.category],
+            isSecret: pin.visibility === 'dm_only',
+            icon: MapPin,
+          });
+        }
+      }
     }
 
     for (const s of sessions) {
@@ -112,6 +158,17 @@ export function GlobalSearchModal({
         isSecret: c.visibility === 'dm_only',
         icon: UserRound,
       });
+      for (const sp of c.knownSpells ?? []) {
+        all.push({
+          id: `${c.id}-${sp.id}`,
+          section: 'characters',
+          kindLabel: `Conjuro · ${c.name}`,
+          title: sp.name,
+          snippet: sp.summary,
+          isSecret: c.visibility === 'dm_only',
+          icon: Sparkles,
+        });
+      }
     }
 
     for (const note of playerNotes) {
@@ -211,14 +268,14 @@ export function GlobalSearchModal({
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              className="min-h-12 w-full rounded-xl border border-subtle bg-canvas py-2.5 pl-10 pr-4 text-text-primary placeholder:text-text-muted focus:border-gold"
+              className="min-h-12 w-full rounded-sm border border-subtle bg-canvas py-2.5 pl-10 pr-4 text-text-primary placeholder:text-text-muted focus:border-gold"
             />
           </div>
         </form>
       </search>
 
       {results.length === 0 ? (
-        <p className="rounded-lg border border-subtle bg-elevated p-4 text-center text-sm text-text-muted">
+        <p className="rounded-sm border border-subtle bg-elevated p-4 text-center text-sm text-text-muted">
           Sin resultados para &quot;{query}&quot;.
         </p>
       ) : (
@@ -233,19 +290,19 @@ export function GlobalSearchModal({
                     onNavigate(item.section, item.id);
                     onClose();
                   }}
-                  className="flex w-full items-start gap-3 rounded-xl border border-subtle bg-elevated/70 p-3 text-left transition-colors hover:border-gold hover:bg-elevated"
+                  className="flex w-full items-start gap-3 rounded-sm border border-subtle bg-elevated/70 p-3 text-left transition-colors hover:border-gold hover:bg-elevated"
                 >
-                  <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface text-gold">
+                  <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-surface text-gold">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-text-primary">{item.title}</span>
-                      <span className="rounded-md bg-surface px-1.5 py-0.5 text-xs text-text-muted">
+                      <span className="rounded-sm bg-surface px-1.5 py-0.5 text-xs text-text-muted">
                         {item.kindLabel}
                       </span>
                       {item.isSecret ? (
-                        <span className="rounded-md bg-crimson/15 px-1.5 py-0.5 text-xs font-medium text-crimson">
+                        <span className="rounded-sm bg-crimson/15 px-1.5 py-0.5 text-xs font-medium text-crimson">
                           Solo DM
                         </span>
                       ) : null}

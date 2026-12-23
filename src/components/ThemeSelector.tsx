@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Monitor, Moon, Sun } from './icons.tsx';
 
 type ThemePref = 'dark' | 'light' | 'light dark';
 
@@ -59,7 +59,7 @@ export function ThemeSelector() {
   ];
 
   return (
-    <fieldset className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated p-1">
+    <fieldset className="inline-flex items-center gap-1 rounded-sm border border-subtle bg-elevated p-0.5">
       <legend className="visually-hidden">Preferencia de tema de color</legend>
       {options.map((opt) => {
         const Icon = opt.icon;
@@ -71,10 +71,10 @@ export function ThemeSelector() {
             aria-pressed={active}
             aria-label={`Tema ${opt.label}`}
             onClick={() => setTheme(opt.value)}
-            className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-sm px-2 text-xs font-medium transition-colors ${
               active
-                ? 'bg-surface text-gold shadow-sm'
-                : 'text-text-muted hover:text-text-primary'
+                ? 'border border-gold/60 bg-surface text-gold'
+                : 'border border-transparent text-text-muted hover:text-text-primary'
             }`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />

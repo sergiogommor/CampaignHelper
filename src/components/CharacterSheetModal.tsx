@@ -14,7 +14,7 @@ import {
   Sun,
   Swords,
   Trash2,
-} from 'lucide-react';
+} from './icons.tsx';
 import {
   type AbilityKey,
   type CampaignDoc,
@@ -82,6 +82,11 @@ import {
 } from '../sync/jsonSyncEngine.ts';
 import { ModalDialog } from './ModalDialog.tsx';
 import {
+  CharacterHeaderActions,
+  CharacterResourcesPanel,
+  CharacterSpellsPanel,
+} from './CharacterSpellsAndResources.tsx';
+import {
   ColorSwatchPicker,
   PcTokenIconGlyph,
   getContrastTextColor,
@@ -118,7 +123,7 @@ export function CharacterSheetModal({
   onChangedCampaign,
 }: CharacterSheetModalProps) {
   const titleId = useId();
-  const [sheetTab, setSheetTab] = useState<'stats' | 'features' | 'inventory'>('stats');
+  const [sheetTab, setSheetTab] = useState<'stats' | 'spells' | 'features' | 'inventory'>('stats');
   const [rollMode, setRollMode] = useState<'normal' | 'advantage' | 'disadvantage'>('normal');
   const [lastRoll, setLastRoll] = useState<DiceRollDoc | null>(null);
   const [hpAmount, setHpAmount] = useState<number>(5);
@@ -518,23 +523,23 @@ export function CharacterSheetModal({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             {character.classSource ? (
-              <span className="rounded-full border border-arcane/40 bg-arcane/15 px-2.5 py-0.5 font-medium text-arcane">
+              <span className="rounded-sm border border-arcane/40 bg-arcane/15 px-2.5 py-0.5 font-medium text-arcane">
                 {CLASS_SOURCE_LABELS[character.classSource]}
               </span>
             ) : null}
             {character.creatureType ? (
-              <span className="rounded-full border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
+              <span className="rounded-sm border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
                 {CREATURE_TYPE_LABELS[character.creatureType]}
                 {character.size ? ` · ${SIZE_LABELS[character.size]}` : ''}
               </span>
             ) : null}
             {character.originFeat ? (
-              <span className="rounded-full border border-emerald/40 bg-emerald/10 px-2.5 py-0.5 text-emerald">
+              <span className="rounded-sm border border-emerald/40 bg-emerald/10 px-2.5 py-0.5 text-emerald">
                 Dote: {character.originFeat}
               </span>
             ) : null}
             {character.alignment ? (
-              <span className="rounded-full border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
+              <span className="rounded-sm border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
                 {character.alignment}
               </span>
             ) : null}
@@ -555,13 +560,16 @@ export function CharacterSheetModal({
                   void updateCharacter(db, character.id, { title: nextTitle });
                 }
               }}
-              className="min-h-7 w-44 rounded-md border border-subtle bg-canvas px-2 text-xs text-gold placeholder:text-text-muted/60"
+              className="min-h-7 w-44 rounded-sm border border-subtle bg-canvas px-2 text-xs text-gold placeholder:text-text-muted/60"
             />
           </div>
         </div>
 
+        {/* Retrato, Subida de Nivel e Impresión PDF */}
+        <CharacterHeaderActions character={character} onNotify={onNotify} />
+
         {/* Apariencia de ficha táctica (Color e Icono para PJ) */}
-        <details className="rounded-xl border border-subtle bg-elevated/50 px-3 py-2 text-xs">
+        <details className="rounded-sm border border-subtle bg-elevated/50 px-3 py-2 text-xs">
           <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium text-text-primary">
             <span className="inline-flex items-center gap-2">
               {(() => {
@@ -576,7 +584,7 @@ export function CharacterSheetModal({
                 return (
                   <span
                     style={{ backgroundColor: bg, color: fg }}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/40 text-[10px] font-bold"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-white/40 text-[10px] font-bold"
                     aria-hidden="true"
                   >
                     {hasIcon && character.tokenIcon ? (
@@ -621,7 +629,7 @@ export function CharacterSheetModal({
                         onClick={() =>
                           void updateCharacter(db, character.id, { tokenIcon: iconKey })
                         }
-                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border text-[10px] font-bold transition-colors ${
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-sm border text-[10px] font-bold transition-colors ${
                           activeIcon
                             ? 'border-gold bg-gold/20 text-gold'
                             : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
@@ -642,7 +650,7 @@ export function CharacterSheetModal({
         </details>
 
         {/* Barra de tiradas rápidas */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/40 bg-elevated/80 px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-gold/40 bg-elevated/80 px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <Dices className="h-4 w-4 text-gold" aria-hidden="true" />
             <span className="mr-1 text-xs font-semibold text-text-primary">Modo d20:</span>
@@ -652,9 +660,9 @@ export function CharacterSheetModal({
                 type="button"
                 aria-pressed={rollMode === m}
                 onClick={() => setRollMode(m)}
-                className={`min-h-8 rounded-md px-2.5 text-xs font-medium ${
+                className={`min-h-8 rounded-sm px-2.5 text-xs font-medium ${
                   rollMode === m
-                    ? 'bg-gold text-[#11131a]'
+                    ? 'bg-gold text-white'
                     : 'bg-surface text-text-muted hover:text-text-primary'
                 }`}
               >
@@ -687,7 +695,7 @@ export function CharacterSheetModal({
 
         {/* Estadísticas vitales y descanso */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-xl border border-subtle bg-elevated/60 p-3 sm:col-span-2">
+          <div className="rounded-sm border border-subtle bg-elevated/60 p-3 sm:col-span-2">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-sm font-bold text-text-primary">
                 <Heart className="h-4 w-4 text-crimson" aria-hidden="true" />
@@ -702,9 +710,9 @@ export function CharacterSheetModal({
                 {character.hitPoints.hitDice}
               </span>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-canvas">
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-sm bg-canvas">
               <div
-                className="h-full rounded-full bg-emerald transition-all"
+                className="h-full rounded-sm bg-emerald transition-all"
                 style={{ width: `${Math.max(0, Math.min(100, hpPct))}%` }}
               />
             </div>
@@ -718,33 +726,33 @@ export function CharacterSheetModal({
                 min={1}
                 value={hpAmount}
                 onChange={(e) => setHpAmount(Math.max(1, Number(e.target.value) || 1))}
-                className="min-h-8 w-16 rounded-md border border-subtle bg-canvas px-2 text-center font-mono text-xs"
+                className="min-h-8 w-16 rounded-sm border border-subtle bg-canvas px-2 text-center font-mono text-xs"
               />
               <button
                 type="button"
                 onClick={() => void adjustCharacterHp(db, character.id, -hpAmount, 'current')}
-                className="min-h-8 rounded-md border border-crimson/50 bg-crimson/15 px-2.5 text-xs font-semibold text-crimson"
+                className="min-h-8 rounded-sm border border-crimson/50 bg-crimson/15 px-2.5 text-xs font-semibold text-crimson"
               >
                 Daño
               </button>
               <button
                 type="button"
                 onClick={() => void adjustCharacterHp(db, character.id, hpAmount, 'current')}
-                className="min-h-8 rounded-md border border-emerald/50 bg-emerald/15 px-2.5 text-xs font-semibold text-emerald"
+                className="min-h-8 rounded-sm border border-emerald/50 bg-emerald/15 px-2.5 text-xs font-semibold text-emerald"
               >
                 Curar
               </button>
               <button
                 type="button"
                 onClick={() => void adjustCharacterHp(db, character.id, hpAmount, 'temp')}
-                className="min-h-8 rounded-md border border-arcane/40 bg-arcane/15 px-2.5 text-xs font-medium text-arcane"
+                className="min-h-8 rounded-sm border border-arcane/40 bg-arcane/15 px-2.5 text-xs font-medium text-arcane"
               >
                 +Temp
               </button>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-xl border border-subtle bg-elevated/60 p-3 text-center">
+          <div className="flex flex-col justify-between rounded-sm border border-subtle bg-elevated/60 p-3 text-center">
             <label htmlFor="sheet-ac" className="flex items-center justify-center gap-1 text-[11px] text-text-muted">
               <Shield className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
               CA
@@ -760,24 +768,24 @@ export function CharacterSheetModal({
                   armorClass: Math.max(1, Math.min(40, Number(e.target.value) || 10)),
                 })
               }
-              className="mx-auto mt-1 min-h-9 w-16 rounded-lg border border-subtle bg-canvas text-center font-mono text-lg font-bold text-gold"
+              className="mx-auto mt-1 min-h-9 w-16 rounded-sm border border-subtle bg-canvas text-center font-mono text-lg font-bold text-gold"
             />
             <span className="mt-1 text-[11px] text-text-muted">Vel. {character.speed} pies</span>
           </div>
 
-          <div className="flex flex-col justify-between rounded-xl border border-subtle bg-elevated/60 p-3 text-center">
+          <div className="flex flex-col justify-between rounded-sm border border-subtle bg-elevated/60 p-3 text-center">
             <span className="text-[11px] text-text-muted">Iniciativa</span>
             <button
               type="button"
               onClick={() => void handleRoll('Iniciativa', dexMod)}
-              className="mx-auto mt-1 min-h-9 min-w-16 rounded-lg border border-gold/40 bg-canvas font-mono text-lg font-bold text-gold hover:bg-gold/15"
+              className="mx-auto mt-1 min-h-9 min-w-16 rounded-sm border border-gold/40 bg-canvas font-mono text-lg font-bold text-gold hover:bg-gold/15"
             >
               {formatModifier(dexMod)}
             </button>
             <span className="mt-1 text-[11px] text-text-muted">Percep. pas. {passivePerception}</span>
           </div>
 
-          <div className="flex flex-col justify-between gap-1.5 rounded-xl border border-subtle bg-elevated/60 p-2.5">
+          <div className="flex flex-col justify-between gap-1.5 rounded-sm border border-subtle bg-elevated/60 p-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-text-muted">Nivel {character.level}</span>
               <span className="flex gap-1">
@@ -806,7 +814,7 @@ export function CharacterSheetModal({
             <button
               type="button"
               onClick={() => void handleRest('short')}
-              className="inline-flex min-h-7 items-center justify-center gap-1 rounded-md border border-subtle bg-surface px-2 text-[11px] font-medium hover:border-gold"
+              className="inline-flex min-h-7 items-center justify-center gap-1 rounded-sm border border-subtle bg-surface px-2 text-[11px] font-medium hover:border-gold"
             >
               <Sun className="h-3 w-3 text-gold" aria-hidden="true" />
               Desc. corto
@@ -814,7 +822,7 @@ export function CharacterSheetModal({
             <button
               type="button"
               onClick={() => void handleRest('long')}
-              className="inline-flex min-h-7 items-center justify-center gap-1 rounded-md border border-arcane/40 bg-arcane/15 px-2 text-[11px] font-medium text-arcane hover:bg-arcane/25"
+              className="inline-flex min-h-7 items-center justify-center gap-1 rounded-sm border border-arcane/40 bg-arcane/15 px-2 text-[11px] font-medium text-arcane hover:bg-arcane/25"
             >
               <Moon className="h-3 w-3" aria-hidden="true" />
               Desc. largo
@@ -824,7 +832,7 @@ export function CharacterSheetModal({
 
         {/* Panel específico Blood Hunter */}
         {isBloodHunter ? (
-          <div className="rounded-xl border border-crimson/40 bg-crimson/10 p-3 text-xs space-y-2">
+          <div className="rounded-sm border border-crimson/40 bg-crimson/10 p-3 text-xs space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-semibold text-crimson">
                 <Droplets className="h-4 w-4" aria-hidden="true" />
@@ -834,7 +842,7 @@ export function CharacterSheetModal({
                 <button
                   type="button"
                   onClick={() => void updateCharacter(db, character.id, { activeCrimsonRite: undefined })}
-                  className="rounded-md bg-crimson px-2.5 py-1 font-semibold text-white"
+                  className="rounded-sm bg-crimson px-2.5 py-1 font-semibold text-white"
                 >
                   Rito activo: {character.activeCrimsonRite} (finalizar)
                 </button>
@@ -848,7 +856,7 @@ export function CharacterSheetModal({
                 id="bh-rite-select"
                 value={selectedRite}
                 onChange={(e) => setSelectedRite(e.target.value)}
-                className="min-h-8 rounded-lg border border-crimson/40 bg-canvas px-2 text-xs"
+                className="min-h-8 rounded-sm border border-crimson/40 bg-canvas px-2 text-xs"
               >
                 {CRIMSON_RITES_LIST.map((r) => (
                   <option key={r.name} value={r.name}>
@@ -859,7 +867,7 @@ export function CharacterSheetModal({
               <button
                 type="button"
                 onClick={() => void handleActivateRite()}
-                className="min-h-8 rounded-lg bg-crimson px-3 font-semibold text-white hover:opacity-90"
+                className="min-h-8 rounded-sm bg-crimson px-3 font-semibold text-white hover:opacity-90"
               >
                 Activar Crimson Rite (-{hemoDie} PG)
               </button>
@@ -868,7 +876,7 @@ export function CharacterSheetModal({
         ) : null}
 
         {/* Condiciones */}
-        <details className="rounded-xl border border-subtle bg-elevated/40 px-3 py-2 text-xs">
+        <details className="rounded-sm border border-subtle bg-elevated/40 px-3 py-2 text-xs">
           <summary className="cursor-pointer font-medium text-text-primary">
             Condiciones activas ({character.conditions.length}) · Inspiración heroica:{' '}
             <button
@@ -897,7 +905,7 @@ export function CharacterSheetModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => void toggleCondition(cond)}
-                  className={`min-h-7 rounded-full border px-2.5 text-[11px] font-medium ${
+                  className={`min-h-7 rounded-sm border px-2.5 text-[11px] font-medium ${
                     active
                       ? 'border-crimson bg-crimson/20 text-crimson'
                       : 'border-subtle bg-surface text-text-muted hover:text-text-primary'
@@ -915,7 +923,8 @@ export function CharacterSheetModal({
           {(
             [
               { id: 'stats', label: 'Atributos y Habilidades' },
-              { id: 'features', label: 'Rasgos y Conjuros' },
+              { id: 'spells', label: `Grimorio (${(character.knownSpells ?? []).length})` },
+              { id: 'features', label: 'Rasgos y Espacios' },
               { id: 'inventory', label: 'Equipo y Campañas' },
             ] as const
           ).map((t) => (
@@ -925,7 +934,7 @@ export function CharacterSheetModal({
               role="tab"
               aria-selected={sheetTab === t.id}
               onClick={() => setSheetTab(t.id)}
-              className={`min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+              className={`min-h-9 rounded-sm border px-3 text-xs font-semibold transition-colors ${
                 sheetTab === t.id
                   ? 'border-gold bg-elevated text-gold'
                   : 'border-transparent text-text-muted hover:text-text-primary'
@@ -948,13 +957,13 @@ export function CharacterSheetModal({
                 return (
                   <div
                     key={ab}
-                    className="rounded-xl border border-subtle bg-elevated/60 p-2.5 text-center"
+                    className="rounded-sm border border-subtle bg-elevated/60 p-2.5 text-center"
                   >
                     <p className="text-[11px] font-bold text-text-muted">{ABILITY_LABELS[ab]}</p>
                     <button
                       type="button"
                       onClick={() => void handleRoll(`Prueba ${ABILITY_LABELS[ab]}`, mod)}
-                      className="mt-1 w-full rounded-lg border border-gold/40 bg-surface py-1 font-mono text-lg font-bold text-gold hover:bg-gold/15"
+                      className="mt-1 w-full rounded-sm border border-gold/40 bg-surface py-1 font-mono text-lg font-bold text-gold hover:bg-gold/15"
                     >
                       {formatModifier(mod)}
                     </button>
@@ -1009,7 +1018,7 @@ export function CharacterSheetModal({
                 return (
                   <div
                     key={sk.key}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated/40 px-2.5 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-sm border border-subtle bg-elevated/40 px-2.5 py-1.5 text-xs"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <button
@@ -1017,9 +1026,9 @@ export function CharacterSheetModal({
                         title="Alternar: Sin competencia → Competente → Pericia"
                         aria-label={`Competencia en ${sk.label}: ${prof}`}
                         onClick={() => void cycleSkillProf(sk.key)}
-                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-bold ${
+                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border font-mono text-[10px] font-bold ${
                           prof === 'expertise'
-                            ? 'border-gold bg-gold text-[#11131a]'
+                            ? 'border-gold bg-gold text-white'
                             : prof === 'proficient'
                               ? 'border-emerald bg-emerald/25 text-emerald'
                               : 'border-subtle bg-surface text-text-muted'
@@ -1045,11 +1054,16 @@ export function CharacterSheetModal({
                 );
               })}
             </div>
+
+            {/* Recursos de clase rastreables */}
+            <CharacterResourcesPanel character={character} onNotify={onNotify} />
           </div>
+        ) : sheetTab === 'spells' ? (
+          <CharacterSpellsPanel character={character} onNotify={onNotify} />
         ) : sheetTab === 'features' ? (
           <div className="space-y-4">
             {/* Ranuras de conjuro */}
-            <div className="rounded-xl border border-arcane/40 bg-elevated/50 p-3 space-y-2">
+            <div className="rounded-sm border border-arcane/40 bg-elevated/50 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold text-arcane">
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -1071,7 +1085,7 @@ export function CharacterSheetModal({
                   {character.spellSlots.map((slot) => (
                     <div
                       key={slot.level}
-                      className="flex items-center gap-2 rounded-lg border border-subtle bg-surface px-3 py-1.5 text-xs"
+                      className="flex items-center gap-2 rounded-sm border border-subtle bg-surface px-3 py-1.5 text-xs"
                     >
                       <span className="font-semibold text-arcane">Nv. {slot.level}</span>
                       <span className="font-mono">
@@ -1100,7 +1114,7 @@ export function CharacterSheetModal({
             </div>
 
             {isBloodHunter ? (
-              <div className="rounded-xl border border-crimson/35 bg-crimson/5 p-3 text-xs">
+              <div className="rounded-sm border border-crimson/35 bg-crimson/5 p-3 text-xs">
                 <p className="font-semibold text-crimson">Referencia rápida · Maldiciones de sangre (Blood Maledict)</p>
                 <ul className="mt-1.5 grid gap-1 text-text-muted sm:grid-cols-2">
                   {BLOOD_CURSES_LIST.map((curse) => (
@@ -1115,7 +1129,7 @@ export function CharacterSheetModal({
               {character.features.map((feat) => (
                 <li
                   key={feat.id}
-                  className="rounded-xl border border-subtle bg-elevated/50 p-3 text-sm"
+                  className="rounded-sm border border-subtle bg-elevated/50 p-3 text-sm"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-text-primary">{feat.name}</span>
@@ -1132,7 +1146,7 @@ export function CharacterSheetModal({
 
             <form
               onSubmit={(e) => void handleAddFeature(e)}
-              className="space-y-2 rounded-xl border border-subtle bg-canvas/50 p-3"
+              className="space-y-2 rounded-sm border border-subtle bg-canvas/50 p-3"
             >
               <p className="text-xs font-semibold text-text-primary">Añadir rasgo o dote</p>
               <input
@@ -1140,18 +1154,18 @@ export function CharacterSheetModal({
                 placeholder="Nombre del rasgo"
                 value={newFeatName}
                 onChange={(e) => setNewFeatName(e.target.value)}
-                className="min-h-9 w-full rounded-lg border border-subtle bg-canvas px-3 text-xs"
+                className="min-h-9 w-full rounded-sm border border-subtle bg-canvas px-3 text-xs"
               />
               <textarea
                 rows={2}
                 placeholder="Descripción breve..."
                 value={newFeatDesc}
                 onChange={(e) => setNewFeatDesc(e.target.value)}
-                className="w-full rounded-lg border border-subtle bg-canvas p-2 text-xs"
+                className="w-full rounded-sm border border-subtle bg-canvas p-2 text-xs"
               />
               <button
                 type="submit"
-                className="min-h-8 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a]"
+                className="min-h-8 rounded-sm bg-gold px-3 text-xs font-semibold text-white"
               >
                 Añadir rasgo
               </button>
@@ -1169,7 +1183,7 @@ export function CharacterSheetModal({
                   onBlur={(e) =>
                     void updateCharacter(db, character.id, { dmNotes: e.target.value })
                   }
-                  className="w-full rounded-lg border border-crimson/40 bg-canvas p-2 text-xs"
+                  className="w-full rounded-sm border border-crimson/40 bg-canvas p-2 text-xs"
                 />
               </div>
             ) : null}
@@ -1177,7 +1191,7 @@ export function CharacterSheetModal({
         ) : (
           <div className="space-y-5">
             {/* Capacidad de carga */}
-            <div className="rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs">
+            <div className="rounded-sm border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-text-primary">
                   Peso cargado: <span className="font-mono text-gold">{currentWeightLb}</span> /{' '}
@@ -1192,9 +1206,9 @@ export function CharacterSheetModal({
                   Monedas: {coinsWeightLb} lb (50 monedas = 1 lb)
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-sm bg-canvas">
                 <div
-                  className={`h-full rounded-full transition-all ${
+                  className={`h-full rounded-sm transition-all ${
                     carryPct > 100 ? 'bg-crimson' : carryPct > 80 ? 'bg-gold' : 'bg-emerald'
                   }`}
                   style={{ width: `${Math.max(0, Math.min(100, carryPct))}%` }}
@@ -1203,7 +1217,7 @@ export function CharacterSheetModal({
             </div>
 
             {/* Monedero con etiquetas y texto alternativo */}
-            <section className="space-y-2.5 rounded-xl border border-subtle bg-elevated/60 p-3.5">
+            <section className="space-y-2.5 rounded-sm border border-subtle bg-elevated/60 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gold">
                   <Coins className="h-4 w-4" aria-hidden="true" />
@@ -1218,7 +1232,7 @@ export function CharacterSheetModal({
                 aria-describedby="sheet-currency-legend"
               >
                 {CURRENCY_METADATA.map((meta) => (
-                  <div key={meta.key} className="rounded-lg border border-subtle bg-surface/60 p-2">
+                  <div key={meta.key} className="rounded-sm border border-subtle bg-surface/60 p-2">
                     <label
                       htmlFor={`curr-${meta.key}`}
                       title={meta.description}
@@ -1258,7 +1272,7 @@ export function CharacterSheetModal({
             </section>
 
             {/* APARTADO ARMADURAS Y ESCUDOS */}
-            <section className="space-y-2.5 rounded-xl border border-subtle bg-elevated/40 p-3.5">
+            <section className="space-y-2.5 rounded-sm border border-subtle bg-elevated/40 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
                   <Shield className="h-4 w-4 text-gold" aria-hidden="true" />
@@ -1279,7 +1293,7 @@ export function CharacterSheetModal({
                   {characterArmors.map((armor) => (
                     <li
                       key={armor.id}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 text-xs ${
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-sm border p-2.5 text-xs ${
                         armor.equipped
                           ? 'border-gold/50 bg-gold/10'
                           : 'border-subtle bg-surface/60'
@@ -1310,9 +1324,9 @@ export function CharacterSheetModal({
                         <button
                           type="button"
                           onClick={() => void handleToggleArmorEquip(armor.id)}
-                          className={`min-h-8 rounded-md border px-2.5 text-[11px] font-semibold ${
+                          className={`min-h-8 rounded-sm border px-2.5 text-[11px] font-semibold ${
                             armor.equipped
-                              ? 'border-gold bg-gold text-[#11131a]'
+                              ? 'border-gold bg-gold text-white'
                               : 'border-subtle bg-elevated text-text-primary hover:border-gold'
                           }`}
                         >
@@ -1341,7 +1355,7 @@ export function CharacterSheetModal({
                   id="sheet-eligible-armor"
                   value={selectedArmorId}
                   onChange={(e) => setSelectedArmorId(e.target.value)}
-                  className="min-h-9 min-w-52 flex-1 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                  className="min-h-9 min-w-52 flex-1 rounded-sm border border-subtle bg-canvas px-2 text-xs"
                 >
                   <option value="">
                     Seleccionar armadura/escudo compatible ({eligibleArmors.length} opciones)...
@@ -1360,14 +1374,14 @@ export function CharacterSheetModal({
                     void handleAddArmor(selectedArmorId, true);
                     setSelectedArmorId('');
                   }}
-                  className="min-h-9 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a] disabled:opacity-40"
+                  className="min-h-9 rounded-sm bg-gold px-3 text-xs font-semibold text-white disabled:opacity-40"
                 >
                   Añadir y equipar
                 </button>
               </div>
 
               {/* Desplegable con TODAS las armaduras por si acaso */}
-              <details className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2 text-xs">
+              <details className="rounded-sm border border-subtle bg-canvas/50 px-3 py-2 text-xs">
                 <summary className="cursor-pointer font-medium text-text-muted hover:text-text-primary">
                   Catálogo completo de armaduras y escudos (todas por si acaso — {ARMORS_COMPENDIUM.length})
                 </summary>
@@ -1379,7 +1393,7 @@ export function CharacterSheetModal({
                     id="sheet-all-armors"
                     value={overrideArmorId}
                     onChange={(e) => setOverrideArmorId(e.target.value)}
-                    className="min-h-9 min-w-52 flex-1 rounded-lg border border-subtle bg-surface px-2 text-xs"
+                    className="min-h-9 min-w-52 flex-1 rounded-sm border border-subtle bg-surface px-2 text-xs"
                   >
                     <option value="">Elegir cualquier armadura/escudo sin filtro...</option>
                     {(['light', 'medium', 'heavy', 'shield'] as const).map((cat) => (
@@ -1406,7 +1420,7 @@ export function CharacterSheetModal({
                       void handleAddArmor(overrideArmorId, true);
                       setOverrideArmorId('');
                     }}
-                    className="min-h-9 rounded-lg border border-arcane/50 bg-arcane/15 px-3 text-xs font-semibold text-arcane disabled:opacity-40"
+                    className="min-h-9 rounded-sm border border-arcane/50 bg-arcane/15 px-3 text-xs font-semibold text-arcane disabled:opacity-40"
                   >
                     Añadir igualmente
                   </button>
@@ -1415,7 +1429,7 @@ export function CharacterSheetModal({
             </section>
 
             {/* APARTADO ARMAS */}
-            <section className="space-y-2.5 rounded-xl border border-subtle bg-elevated/40 p-3.5">
+            <section className="space-y-2.5 rounded-sm border border-subtle bg-elevated/40 p-3.5">
               <h2 className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
                 <Swords className="h-4 w-4 text-gold" aria-hidden="true" />
                 Armas ({characterWeapons.length})
@@ -1436,7 +1450,7 @@ export function CharacterSheetModal({
                     return (
                       <li
                         key={weapon.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-surface/60 p-2.5 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-subtle bg-surface/60 p-2.5 text-xs"
                       >
                         <div className="min-w-0">
                           <p className="font-semibold text-text-primary">
@@ -1461,7 +1475,7 @@ export function CharacterSheetModal({
                           <button
                             type="button"
                             onClick={() => void handleAttackWithWeapon(weapon)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-gold/50 bg-gold/15 px-2.5 font-mono text-[11px] font-bold text-gold hover:bg-gold/25"
+                            className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-gold/50 bg-gold/15 px-2.5 font-mono text-[11px] font-bold text-gold hover:bg-gold/25"
                           >
                             <Dices className="h-3 w-3" aria-hidden="true" />
                             Atacar {formatModifier(atkBonus)}
@@ -1469,7 +1483,7 @@ export function CharacterSheetModal({
                           <button
                             type="button"
                             onClick={() => void handleDamageWithWeapon(weapon)}
-                            className="min-h-8 rounded-md border border-crimson/40 bg-crimson/15 px-2.5 font-mono text-[11px] font-bold text-crimson hover:bg-crimson/25"
+                            className="min-h-8 rounded-sm border border-crimson/40 bg-crimson/15 px-2.5 font-mono text-[11px] font-bold text-crimson hover:bg-crimson/25"
                           >
                             Daño {weapon.damageDice}
                             {mod !== 0 ? formatModifier(mod) : ''}
@@ -1498,7 +1512,7 @@ export function CharacterSheetModal({
                   id="sheet-eligible-weapon"
                   value={selectedWeaponId}
                   onChange={(e) => setSelectedWeaponId(e.target.value)}
-                  className="min-h-9 min-w-52 flex-1 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                  className="min-h-9 min-w-52 flex-1 rounded-sm border border-subtle bg-canvas px-2 text-xs"
                 >
                   <option value="">
                     Seleccionar arma compatible ({eligibleWeapons.length} opciones)...
@@ -1516,14 +1530,14 @@ export function CharacterSheetModal({
                     void handleAddWeapon(selectedWeaponId);
                     setSelectedWeaponId('');
                   }}
-                  className="min-h-9 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a] disabled:opacity-40"
+                  className="min-h-9 rounded-sm bg-gold px-3 text-xs font-semibold text-white disabled:opacity-40"
                 >
                   Añadir arma
                 </button>
               </div>
 
               {/* Desplegable con TODAS las armas por si acaso */}
-              <details className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2 text-xs">
+              <details className="rounded-sm border border-subtle bg-canvas/50 px-3 py-2 text-xs">
                 <summary className="cursor-pointer font-medium text-text-muted hover:text-text-primary">
                   Catálogo completo de armas (todas por si acaso — {WEAPONS_COMPENDIUM.length})
                 </summary>
@@ -1535,7 +1549,7 @@ export function CharacterSheetModal({
                     id="sheet-all-weapons"
                     value={overrideWeaponId}
                     onChange={(e) => setOverrideWeaponId(e.target.value)}
-                    className="min-h-9 min-w-52 flex-1 rounded-lg border border-subtle bg-surface px-2 text-xs"
+                    className="min-h-9 min-w-52 flex-1 rounded-sm border border-subtle bg-surface px-2 text-xs"
                   >
                     <option value="">Elegir cualquier arma sin filtro (incl. marciales y DMG)...</option>
                     {WEAPON_CATEGORY_ORDER.map((cat) => (
@@ -1561,7 +1575,7 @@ export function CharacterSheetModal({
                       void handleAddWeapon(overrideWeaponId);
                       setOverrideWeaponId('');
                     }}
-                    className="min-h-9 rounded-lg border border-arcane/50 bg-arcane/15 px-3 text-xs font-semibold text-arcane disabled:opacity-40"
+                    className="min-h-9 rounded-sm border border-arcane/50 bg-arcane/15 px-3 text-xs font-semibold text-arcane disabled:opacity-40"
                   >
                     Añadir igualmente
                   </button>
@@ -1579,7 +1593,7 @@ export function CharacterSheetModal({
                 {character.inventory.map((item) => (
                   <li
                     key={item.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-subtle bg-elevated/40 p-2.5 text-xs"
+                    className="flex items-start justify-between gap-2 rounded-sm border border-subtle bg-elevated/40 p-2.5 text-xs"
                   >
                     <div>
                       <p className="font-semibold text-text-primary">
@@ -1608,14 +1622,14 @@ export function CharacterSheetModal({
 
               <form
                 onSubmit={(e) => void handleAddItem(e)}
-                className="grid gap-2 rounded-xl border border-subtle bg-canvas/50 p-3 sm:grid-cols-4"
+                className="grid gap-2 rounded-sm border border-subtle bg-canvas/50 p-3 sm:grid-cols-4"
               >
                 <input
                   type="text"
                   placeholder="Objeto..."
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
-                  className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-2"
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 text-xs sm:col-span-2"
                 />
                 <input
                   type="number"
@@ -1623,7 +1637,7 @@ export function CharacterSheetModal({
                   aria-label="Cantidad"
                   value={newItemQty}
                   onChange={(e) => setNewItemQty(Math.max(1, Number(e.target.value) || 1))}
-                  className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs"
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 text-xs"
                 />
                 <label className="flex items-center gap-1.5 text-xs">
                   <input
@@ -1638,11 +1652,11 @@ export function CharacterSheetModal({
                   placeholder="Descripción breve (opcional)"
                   value={newItemDesc}
                   onChange={(e) => setNewItemDesc(e.target.value)}
-                  className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-3"
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 text-xs sm:col-span-3"
                 />
                 <button
                   type="submit"
-                  className="min-h-9 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a]"
+                  className="min-h-9 rounded-sm bg-gold px-3 text-xs font-semibold text-white"
                 >
                   Añadir
                 </button>
@@ -1650,14 +1664,14 @@ export function CharacterSheetModal({
             </div>
 
             {/* Gestión Multi-Campaña y Portabilidad */}
-            <div className="space-y-3 rounded-xl border border-gold/40 bg-elevated/60 p-4 text-xs">
+            <div className="space-y-3 rounded-sm border border-gold/40 bg-elevated/60 p-4 text-xs">
               <p className="font-semibold text-gold">Gestión entre campañas y exportación portátil</p>
               <div className="grid gap-2 sm:grid-cols-3">
                 <select
                   aria-label="Campaña destino para clonar o mover"
                   value={targetCampId}
                   onChange={(e) => setTargetCampId(e.target.value)}
-                  className="min-h-9 rounded-lg border border-subtle bg-canvas px-2 text-xs sm:col-span-1"
+                  className="min-h-9 rounded-sm border border-subtle bg-canvas px-2 text-xs sm:col-span-1"
                 >
                   <option value={VAULT_CAMPAIGN_ID}>Bóveda Personal (sin campaña)</option>
                   {campaigns.map((c) => (
@@ -1669,7 +1683,7 @@ export function CharacterSheetModal({
                 <button
                   type="button"
                   onClick={() => void handleClone()}
-                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-gold/50 bg-gold/15 px-3 font-semibold text-gold"
+                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-sm border border-gold/50 bg-gold/15 px-3 font-semibold text-gold"
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   Clonar copia
@@ -1677,7 +1691,7 @@ export function CharacterSheetModal({
                 <button
                   type="button"
                   onClick={() => void handleMove()}
-                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-arcane/50 bg-arcane/15 px-3 font-semibold text-arcane"
+                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-sm border border-arcane/50 bg-arcane/15 px-3 font-semibold text-arcane"
                 >
                   Mover allí
                 </button>
@@ -1686,7 +1700,7 @@ export function CharacterSheetModal({
                 <button
                   type="button"
                   onClick={() => void handleExportStandalone()}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gold px-3.5 font-semibold text-[#11131a]"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-sm bg-gold px-3.5 font-semibold text-white"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   Exportar Ficha .json portátil
@@ -1694,7 +1708,7 @@ export function CharacterSheetModal({
                 <button
                   type="button"
                   onClick={() => void handleDelete()}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-crimson/50 bg-crimson/10 px-3 font-medium text-crimson"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-crimson/50 bg-crimson/10 px-3 font-medium text-crimson"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Eliminar personaje

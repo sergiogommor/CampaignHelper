@@ -4,6 +4,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   type DmFullBackupBundle,
   type EncounterDoc,
+  type GranularExportBundle,
   type LoreDoc,
   type PlayerCharacterReturnBundle,
   type PlayerNoteDoc,
@@ -24,7 +25,13 @@ import {
   getTerrainOccupiedCells,
   isEntityHiddenByFog,
 } from '../domain/tacticalGrid.ts';
-import { type ArcanaVaultDB, VAULT_CAMPAIGN_ID, createId, nowIso } from '../db/database.ts';
+import {
+  type ArcanaVaultDB,
+  VAULT_CAMPAIGN_ID,
+  createCampaignSnapshot,
+  createId,
+  nowIso,
+} from '../db/database.ts';
 
 export class JsonSyncError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -123,6 +130,54 @@ function toPublicCampaign(campaign: CampaignDoc): PublicCampaignPayload {
         description: item.description,
         visibility: 'public' as const,
       })),
+    ...(campaign.worldMap !== undefined
+      ? {
+          worldMap: {
+            ...(campaign.worldMap.imageDataUrl !== undefined
+              ? { imageDataUrl: campaign.worldMap.imageDataUrl }
+              : {}),
+            pins: campaign.worldMap.pins
+              .filter((p) => p.visibility === 'public')
+              .map((p) => ({
+                id: p.id,
+                xPct: p.xPct,
+                yPct: p.yPct,
+                title: p.title,
+                category: p.category,
+                ...(p.linkedLoreId !== undefined ? { linkedLoreId: p.linkedLoreId } : {}),
+                ...(p.note !== undefined ? { note: p.note } : {}),
+                ...(p.color !== undefined ? { color: p.color } : {}),
+                visibility: 'public' as const,
+              })),
+          },
+        }
+      : {}),
+    ...(campaign.worldMaps !== undefined
+      ? {
+          worldMaps: campaign.worldMaps
+            .filter((m) => m.visibility === 'public')
+            .map((m) => ({
+              id: m.id,
+              title: m.title,
+              ...(m.description !== undefined ? { description: m.description } : {}),
+              ...(m.imageDataUrl !== undefined ? { imageDataUrl: m.imageDataUrl } : {}),
+              pins: m.pins
+                .filter((p) => p.visibility === 'public')
+                .map((p) => ({
+                  id: p.id,
+                  xPct: p.xPct,
+                  yPct: p.yPct,
+                  title: p.title,
+                  category: p.category,
+                  ...(p.linkedLoreId !== undefined ? { linkedLoreId: p.linkedLoreId } : {}),
+                  ...(p.note !== undefined ? { note: p.note } : {}),
+                  ...(p.color !== undefined ? { color: p.color } : {}),
+                  visibility: 'public' as const,
+                })),
+              visibility: 'public' as const,
+            })),
+        }
+      : {}),
     syncRevision: campaign.syncRevision,
     createdAt: campaign.createdAt,
     updatedAt: campaign.updatedAt,
@@ -163,6 +218,8 @@ function toPublicLore(entry: LoreDoc): PublicLorePayload {
       })),
     tags: [...entry.tags],
     linkedEntityIds: [...entry.linkedEntityIds],
+    ...(entry.attitude !== undefined ? { attitude: entry.attitude } : {}),
+    ...(entry.factionAffinity !== undefined ? { factionAffinity: entry.factionAffinity } : {}),
     visibility: 'public' as const,
     updatedAt: entry.updatedAt,
   };
@@ -207,6 +264,13 @@ function toPublicCharacter(character: CharacterDoc): PublicCharacterPayload {
     savingThrowProficiencies: [...character.savingThrowProficiencies],
     skillProficiencies: structuredClone(character.skillProficiencies),
     spellSlots: structuredClone(character.spellSlots),
+    ...(character.knownSpells !== undefined
+      ? { knownSpells: character.knownSpells.map((s) => ({ ...s })) }
+      : {}),
+    ...(character.classResources !== undefined
+      ? { classResources: character.classResources.map((r) => ({ ...r })) }
+      : {}),
+    ...(character.avatarDataUrl !== undefined ? { avatarDataUrl: character.avatarDataUrl } : {}),
     features: structuredClone(character.features),
     ...(character.weapons !== undefined ? { weapons: structuredClone(character.weapons) } : {}),
     ...(character.armors !== undefined ? { armors: structuredClone(character.armors) } : {}),
@@ -327,6 +391,10 @@ function toPublicEncounter(
       ...(c.waveId !== undefined ? { waveId: c.waveId } : {}),
       ...(c.tokenColor !== undefined ? { tokenColor: c.tokenColor } : {}),
       ...(c.tokenIcon !== undefined ? { tokenIcon: c.tokenIcon } : {}),
+      ...(c.avatarDataUrl !== undefined ? { avatarDataUrl: c.avatarDataUrl } : {}),
+      ...(c.conditionDurations !== undefined
+        ? { conditionDurations: { ...c.conditionDurations } }
+        : {}),
     }));
 
   return {
@@ -352,6 +420,13 @@ function toPublicEncounter(
       ? { parentTerrainId: encounter.parentTerrainId }
       : {}),
     isInterior: encounter.isInterior ?? false,
+    ...(encounter.floorLabel !== undefined ? { floorLabel: encounter.floorLabel } : {}),
+    ...(encounter.backgroundImageDataUrl !== undefined
+      ? { backgroundImageDataUrl: encounter.backgroundImageDataUrl }
+      : {}),
+    ...(encounter.backgroundOpacity !== undefined
+      ? { backgroundOpacity: encounter.backgroundOpacity }
+      : {}),
     visibility: 'public' as const,
     updatedAt: encounter.updatedAt,
   };
@@ -531,6 +606,75 @@ export async function exportStandaloneCharacter(
   };
 }
 
+export async function exportGranularBundle(
+  sourceDb: ArcanaVaultDB,
+  params: { entityType: 'encounter' | 'map_prefab' | 'lore'; entityId: string },
+): Promise<GranularExportBundle> {
+  if (params.entityType === 'lore') {
+    const entry = await sourceDb.lore.get(params.entityId);
+    if (!entry) {
+      throw new JsonSyncError(`No se encontró la entrada de lore ${params.entityId}.`);
+    }
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      bundleType: 'granular_export',
+      exportedAt: nowIso(),
+      appName: 'arcana-vault',
+      entityType: 'lore',
+      loreEntry: toPublicLore(entry),
+    };
+  }
+
+  const encounter = await sourceDb.encounters.get(params.entityId);
+  if (!encounter) {
+    throw new JsonSyncError(`No se encontró el combate ${params.entityId}.`);
+  }
+  const publicIds = new Set<string>([encounter.id]);
+
+  if (params.entityType === 'map_prefab') {
+    const publicEnc = toPublicEncounter(encounter, publicIds);
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      bundleType: 'granular_export',
+      exportedAt: nowIso(),
+      appName: 'arcana-vault',
+      entityType: 'map_prefab',
+      mapPrefab: {
+        name: encounter.name,
+        gridCols: encounter.gridCols,
+        gridRows: encounter.gridRows,
+        cellSizeFt: encounter.cellSizeFt,
+        mapTheme: encounter.mapTheme,
+        terrain: publicEnc.terrain,
+      },
+    };
+  }
+
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    bundleType: 'granular_export',
+    exportedAt: nowIso(),
+    appName: 'arcana-vault',
+    entityType: 'encounter',
+    encounter: toPublicEncounter(encounter, publicIds),
+  };
+}
+
+export async function restoreCampaignSnapshot(
+  targetDb: ArcanaVaultDB,
+  snapshotId: string,
+): Promise<ImportResult> {
+  const snap = await targetDb.snapshots.get(snapshotId);
+  if (!snap) {
+    throw new JsonSyncError('No se encontró el snapshot seleccionado.');
+  }
+  const validation = parseAndValidateBundle(snap.payloadJson);
+  if (!validation.ok) {
+    throw new JsonSyncError(`El snapshot no es válido: ${validation.error}`);
+  }
+  return await importPortableBundle(targetDb, validation.bundle);
+}
+
 /* ==========================================================================
  * Vista Previa y Merge Transaccional sin Pérdida de Datos
  * ========================================================================== */
@@ -625,6 +769,33 @@ export async function previewBundleImport(
     };
   }
 
+  if (bundle.bundleType === 'granular_export') {
+    const title =
+      bundle.entityType === 'encounter'
+        ? (bundle.encounter?.name ?? 'Combate')
+        : bundle.entityType === 'map_prefab'
+          ? (bundle.mapPrefab?.name ?? 'Prefab de mapa')
+          : (bundle.loreEntry?.title ?? 'Entrada de lore');
+    return {
+      bundleType: bundle.bundleType,
+      campaignId: bundle.loreEntry?.campaignId ?? bundle.encounter?.campaignId ?? VAULT_CAMPAIGN_ID,
+      campaignTitle: title,
+      isNewCampaign: false,
+      existingRole: null,
+      preservedPlayerNotesCount: 0,
+      preservedLocalCharacters: [],
+      incomingSessionsCount: 0,
+      incomingLoreCount: bundle.entityType === 'lore' ? 1 : 0,
+      incomingCharactersCount: 0,
+      summaryMessage:
+        bundle.entityType === 'map_prefab'
+          ? 'Creará un nuevo encuentro usando el prefab de mapa y su terreno.'
+          : bundle.entityType === 'encounter'
+            ? 'Importará este combate individual en la campaña seleccionada.'
+            : 'Importará esta entrada de la enciclopedia en la campaña seleccionada.',
+    };
+  }
+
   const existing = await targetDb.campaigns.get(bundle.campaignId);
   return {
     bundleType: bundle.bundleType,
@@ -664,6 +835,7 @@ export async function importPortableBundle(
   options?: ImportOptions,
 ): Promise<ImportResult> {
   if (bundle.bundleType === 'dm_full_backup') {
+    await createCampaignSnapshot(targetDb, bundle.campaign.id, 'Antes de restaurar respaldo DM');
     await targetDb.transaction(
       'rw',
       [
@@ -707,6 +879,7 @@ export async function importPortableBundle(
   }
 
   if (bundle.bundleType === 'player_sync') {
+    await createCampaignSnapshot(targetDb, bundle.campaign.id, 'Antes de merge player_sync');
     return await targetDb.transaction(
       'rw',
       [
@@ -746,6 +919,8 @@ export async function importPortableBundle(
           quests: bundle.campaign.quests,
           partyCurrency: bundle.campaign.partyCurrency,
           partyInventory: bundle.campaign.partyInventory,
+          ...(bundle.campaign.worldMap !== undefined ? { worldMap: bundle.campaign.worldMap } : {}),
+          ...(bundle.campaign.worldMaps !== undefined ? { worldMaps: bundle.campaign.worldMaps } : {}),
           syncRevision: bundle.syncRevision,
           createdAt: bundle.campaign.createdAt,
           updatedAt: bundle.campaign.updatedAt,
@@ -836,6 +1011,93 @@ export async function importPortableBundle(
     };
   }
 
+  if (bundle.bundleType === 'granular_export') {
+    const destinationCampaignId =
+      options?.targetCampaignId ||
+      bundle.encounter?.campaignId ||
+      bundle.loreEntry?.campaignId ||
+      VAULT_CAMPAIGN_ID;
+
+    if (bundle.entityType === 'lore' && bundle.loreEntry) {
+      const loreDoc: LoreDoc = {
+        ...bundle.loreEntry,
+        id: createId('lore'),
+        campaignId: destinationCampaignId,
+        updatedAt: nowIso(),
+      };
+      await targetDb.lore.put(loreDoc);
+      return {
+        campaignId: destinationCampaignId,
+        campaignTitle: loreDoc.title,
+        bundleType: bundle.bundleType,
+        preservedPlayerNotes: 0,
+        preservedLocalCharacterIds: [],
+        updatedSessions: 0,
+        updatedLore: 1,
+        updatedCharacters: 0,
+      };
+    }
+
+    if (bundle.entityType === 'map_prefab' && bundle.mapPrefab) {
+      const encDoc: EncounterDoc = {
+        id: createId('enc'),
+        campaignId: destinationCampaignId,
+        name: `${bundle.mapPrefab.name} (Prefab)`,
+        summary: 'Creado desde plantilla portátil de mapa.',
+        round: 1,
+        turnIndex: 0,
+        status: 'draft',
+        gridCols: bundle.mapPrefab.gridCols,
+        gridRows: bundle.mapPrefab.gridRows,
+        cellSizeFt: bundle.mapPrefab.cellSizeFt,
+        mapTheme: bundle.mapPrefab.mapTheme,
+        fogEnabled: false,
+        fogCells: [],
+        terrain: bundle.mapPrefab.terrain.map((t) => ({ ...t, id: createId('ter') })),
+        waves: [],
+        combatants: [],
+        isInterior: false,
+        visibility: 'public',
+        updatedAt: nowIso(),
+      };
+      await targetDb.encounters.put(encDoc);
+      return {
+        campaignId: destinationCampaignId,
+        campaignTitle: encDoc.name,
+        bundleType: bundle.bundleType,
+        preservedPlayerNotes: 0,
+        preservedLocalCharacterIds: [],
+        updatedSessions: 0,
+        updatedLore: 0,
+        updatedCharacters: 0,
+      };
+    }
+
+    if (bundle.entityType === 'encounter' && bundle.encounter) {
+      const encDoc: EncounterDoc = {
+        ...bundle.encounter,
+        id: createId('enc'),
+        campaignId: destinationCampaignId,
+        waves: [],
+        isInterior: bundle.encounter.isInterior ?? false,
+        updatedAt: nowIso(),
+      };
+      await targetDb.encounters.put(encDoc);
+      return {
+        campaignId: destinationCampaignId,
+        campaignTitle: encDoc.name,
+        bundleType: bundle.bundleType,
+        preservedPlayerNotes: 0,
+        preservedLocalCharacterIds: [],
+        updatedSessions: 0,
+        updatedLore: 0,
+        updatedCharacters: 0,
+      };
+    }
+
+    throw new JsonSyncError('El paquete granular no contiene datos válidos.');
+  }
+
   // player_character_return -> DM importa cambios del personaje + notas compartidas
   return await targetDb.transaction(
     'rw',
@@ -908,7 +1170,9 @@ export function buildExportFilename(
         ? 'para-jugadores'
         : bundleType === 'standalone_character'
           ? `ficha-${extra ?? 'pj'}`
-          : `pj-${extra ?? 'retorno'}`;
+          : bundleType === 'granular_export'
+            ? `elemento-${extra ?? 'json'}`
+            : `pj-${extra ?? 'retorno'}`;
   const datePart = new Date().toISOString().slice(0, 10);
   return `${safeBase}-${suffix}-${datePart}.json`;
 }

@@ -9,7 +9,7 @@ import {
   Plus,
   Sparkles,
   Target,
-} from 'lucide-react';
+} from './icons.tsx';
 import type { CampaignDoc, QuestStatus, Visibility } from '../domain/schemas.ts';
 import {
   CURRENCY_METADATA,
@@ -116,15 +116,15 @@ export function CampaignOverviewView({
 
   return (
     <div className="space-y-6">
-      <section className="arcane-header-bg rounded-2xl border border-subtle bg-surface p-5 sm:p-6">
+      <section className="rounded-sm border border-subtle border-t-2 border-t-gold bg-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-          <span className="rounded-full border border-gold/40 bg-gold/15 px-2.5 py-0.5 text-gold">
+          <span className="rounded-sm border border-gold/40 bg-gold/15 px-2.5 py-0.5 text-gold">
             {EDITION_LABELS[campaign.systemEdition]}
           </span>
-          <span className="rounded-full border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
+          <span className="rounded-sm border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
             {campaign.setting}
           </span>
-          <span className="rounded-full border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
+          <span className="rounded-sm border border-subtle bg-elevated px-2.5 py-0.5 text-text-muted">
             Rev. JSON #{campaign.syncRevision}
           </span>
         </div>
@@ -137,28 +137,28 @@ export function CampaignOverviewView({
         </p>
 
         <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-subtle bg-canvas/60 p-3">
-            <dt className="text-xs text-text-muted">Fecha del mundo</dt>
-            <dd className="mt-0.5 text-sm font-semibold text-gold">{campaign.inGameDate}</dd>
+          <div className="rounded-sm border border-subtle bg-canvas/60 p-3">
+            <dt className="font-mono text-[11px] uppercase tracking-wider text-text-muted">Fecha del mundo</dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-gold">{campaign.inGameDate}</dd>
           </div>
-          <div className="rounded-xl border border-subtle bg-canvas/60 p-3">
-            <dt className="text-xs text-text-muted">Sesiones</dt>
-            <dd className="mt-0.5 text-lg font-bold text-text-primary">{sessionsCount}</dd>
+          <div className="rounded-sm border border-subtle bg-canvas/60 p-3">
+            <dt className="font-mono text-[11px] uppercase tracking-wider text-text-muted">Sesiones</dt>
+            <dd className="mt-0.5 text-lg font-bold tabular-nums text-text-primary">{sessionsCount}</dd>
           </div>
-          <div className="rounded-xl border border-subtle bg-canvas/60 p-3">
-            <dt className="text-xs text-text-muted">Enciclopedia</dt>
-            <dd className="mt-0.5 text-lg font-bold text-text-primary">{loreCount}</dd>
+          <div className="rounded-sm border border-subtle bg-canvas/60 p-3">
+            <dt className="font-mono text-[11px] uppercase tracking-wider text-text-muted">Enciclopedia</dt>
+            <dd className="mt-0.5 text-lg font-bold tabular-nums text-text-primary">{loreCount}</dd>
           </div>
-          <div className="rounded-xl border border-subtle bg-canvas/60 p-3">
-            <dt className="text-xs text-text-muted">Notas locales</dt>
-            <dd className="mt-0.5 text-lg font-bold text-emerald">{notesCount}</dd>
+          <div className="rounded-sm border border-subtle bg-canvas/60 p-3">
+            <dt className="font-mono text-[11px] uppercase tracking-wider text-text-muted">Notas locales</dt>
+            <dd className="mt-0.5 text-lg font-bold tabular-nums text-text-primary">{notesCount}</dd>
           </div>
         </dl>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Misiones */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5">
+        <section className="rounded-sm border border-subtle bg-surface p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-text-primary">
               <Target className="h-5 w-5 text-gold" aria-hidden="true" />
@@ -168,7 +168,7 @@ export function CampaignOverviewView({
               <button
                 type="button"
                 onClick={() => setShowQuestForm((prev) => !prev)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Añadir
@@ -177,7 +177,7 @@ export function CampaignOverviewView({
           </div>
 
           {showQuestForm && isDm && !hideDmSecrets ? (
-            <form onSubmit={(e) => void handleAddQuest(e)} className="mb-4 space-y-2.5 rounded-xl border border-subtle bg-elevated p-3">
+            <form onSubmit={(e) => void handleAddQuest(e)} className="mb-4 space-y-2.5 rounded-sm border border-subtle bg-elevated p-3">
               <div>
                 <label htmlFor="quest-title" className="mb-1 block text-xs font-medium">
                   Título
@@ -188,7 +188,7 @@ export function CampaignOverviewView({
                   required
                   value={questTitle}
                   onChange={(e) => setQuestTitle(e.target.value)}
-                  className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 />
               </div>
               <div>
@@ -200,7 +200,7 @@ export function CampaignOverviewView({
                   rows={2}
                   value={questSummary}
                   onChange={(e) => setQuestSummary(e.target.value)}
-                  className="w-full rounded-lg border border-subtle bg-canvas p-2 text-sm"
+                  className="w-full rounded-sm border border-subtle bg-canvas p-2 text-sm"
                 />
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -213,7 +213,7 @@ export function CampaignOverviewView({
                     type="text"
                     value={questReward}
                     onChange={(e) => setQuestReward(e.target.value)}
-                    className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                    className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                   />
                 </div>
                 <div>
@@ -224,7 +224,7 @@ export function CampaignOverviewView({
                     id="quest-vis"
                     value={questVisibility}
                     onChange={(e) => setQuestVisibility(e.target.value as Visibility)}
-                    className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                    className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                   >
                     <option value="public">Visible para jugadores</option>
                     <option value="dm_only">Oculto · Solo DM</option>
@@ -235,13 +235,13 @@ export function CampaignOverviewView({
                 <button
                   type="button"
                   onClick={() => setShowQuestForm(false)}
-                  className="min-h-9 rounded-lg border border-subtle px-3 text-xs text-text-muted"
+                  className="min-h-9 rounded-sm border border-subtle px-3 text-xs text-text-muted"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="min-h-9 rounded-lg bg-gold px-3.5 text-xs font-semibold text-[#11131a]"
+                  className="min-h-9 rounded-sm bg-gold px-3.5 text-xs font-semibold text-white"
                 >
                   Guardar misión
                 </button>
@@ -258,7 +258,7 @@ export function CampaignOverviewView({
                 return (
                   <li
                     key={quest.id}
-                    className={`rounded-xl border p-3.5 ${
+                    className={`rounded-sm border p-3.5 ${
                       isSecret
                         ? 'border-crimson/40 bg-crimson/5'
                         : 'border-subtle bg-elevated/50'
@@ -271,7 +271,7 @@ export function CampaignOverviewView({
                           <button
                             type="button"
                             onClick={() => void toggleQuestVisibility(db, campaign.id, quest.id)}
-                            className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                            className={`inline-flex min-h-7 items-center gap-1 rounded-sm px-2.5 text-xs font-medium transition-colors ${
                               isSecret
                                 ? 'bg-crimson/20 text-crimson hover:bg-crimson/30'
                                 : 'bg-emerald/15 text-emerald hover:bg-emerald/25'
@@ -297,14 +297,14 @@ export function CampaignOverviewView({
                                 e.target.value as QuestStatus,
                               )
                             }
-                            className="min-h-7 rounded-full border border-subtle bg-surface px-2 text-xs text-text-primary"
+                            className="min-h-7 rounded-sm border border-subtle bg-surface px-2 text-xs text-text-primary"
                           >
                             <option value="active">Activa</option>
                             <option value="completed">Completada</option>
                             <option value="failed">Fallida</option>
                           </select>
                         ) : (
-                          <span className="rounded-full bg-surface px-2 py-0.5 text-xs text-text-muted">
+                          <span className="rounded-sm bg-surface px-2 py-0.5 text-xs text-text-muted">
                             {QUEST_STATUS_LABELS[quest.status]}
                           </span>
                         )}
@@ -315,7 +315,7 @@ export function CampaignOverviewView({
                       <p className="mt-1.5 text-xs text-gold">Recompensa: {quest.reward}</p>
                     ) : null}
                     {isDm && !hideDmSecrets && quest.dmNotes ? (
-                      <p className="mt-2 rounded-lg border border-crimson/30 bg-crimson/10 p-2 text-xs text-crimson">
+                      <p className="mt-2 rounded-sm border border-crimson/30 bg-crimson/10 p-2 text-xs text-crimson">
                         <strong>Nota DM:</strong> {quest.dmNotes}
                       </p>
                     ) : null}
@@ -327,7 +327,7 @@ export function CampaignOverviewView({
         </section>
 
         {/* Línea Temporal */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5">
+        <section className="rounded-sm border border-subtle bg-surface p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-text-primary">
               <Clock className="h-5 w-5 text-arcane" aria-hidden="true" />
@@ -337,7 +337,7 @@ export function CampaignOverviewView({
               <button
                 type="button"
                 onClick={() => setShowEventForm((prev) => !prev)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Hito
@@ -346,7 +346,7 @@ export function CampaignOverviewView({
           </div>
 
           {showEventForm && isDm && !hideDmSecrets ? (
-            <form onSubmit={(e) => void handleAddEvent(e)} className="mb-4 space-y-2.5 rounded-xl border border-subtle bg-elevated p-3">
+            <form onSubmit={(e) => void handleAddEvent(e)} className="mb-4 space-y-2.5 rounded-sm border border-subtle bg-elevated p-3">
               <div className="grid gap-2 sm:grid-cols-2">
                 <div>
                   <label htmlFor="ev-date" className="mb-1 block text-xs font-medium">
@@ -358,7 +358,7 @@ export function CampaignOverviewView({
                     required
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
-                    className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                    className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                   />
                 </div>
                 <div>
@@ -369,7 +369,7 @@ export function CampaignOverviewView({
                     id="ev-vis"
                     value={eventVisibility}
                     onChange={(e) => setEventVisibility(e.target.value as Visibility)}
-                    className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                    className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                   >
                     <option value="public">Visible para jugadores</option>
                     <option value="dm_only">Oculto · Solo DM</option>
@@ -386,7 +386,7 @@ export function CampaignOverviewView({
                   required
                   value={eventTitle}
                   onChange={(e) => setEventTitle(e.target.value)}
-                  className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm"
+                  className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm"
                 />
               </div>
               <div>
@@ -398,20 +398,20 @@ export function CampaignOverviewView({
                   rows={2}
                   value={eventDesc}
                   onChange={(e) => setEventDesc(e.target.value)}
-                  className="w-full rounded-lg border border-subtle bg-canvas p-2 text-sm"
+                  className="w-full rounded-sm border border-subtle bg-canvas p-2 text-sm"
                 />
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowEventForm(false)}
-                  className="min-h-9 rounded-lg border border-subtle px-3 text-xs text-text-muted"
+                  className="min-h-9 rounded-sm border border-subtle px-3 text-xs text-text-muted"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="min-h-9 rounded-lg bg-gold px-3.5 text-xs font-semibold text-[#11131a]"
+                  className="min-h-9 rounded-sm bg-gold px-3.5 text-xs font-semibold text-white"
                 >
                   Guardar hito
                 </button>
@@ -429,8 +429,8 @@ export function CampaignOverviewView({
                   <li key={ev.id} className="relative">
                     <span
                       aria-hidden="true"
-                      className={`absolute -left-[1.6rem] top-1.5 h-3 w-3 rounded-full border-2 border-surface ${
-                        isSecret ? 'bg-crimson' : 'bg-arcane'
+                      className={`absolute -left-[1.6rem] top-1.5 h-3 w-3 rounded-none border-2 border-surface ${
+                        isSecret ? 'bg-crimson' : 'bg-gold'
                       }`}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -439,7 +439,7 @@ export function CampaignOverviewView({
                         <button
                           type="button"
                           onClick={() => void toggleTimelineVisibility(db, campaign.id, ev.id)}
-                          className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium ${
+                          className={`inline-flex min-h-7 items-center gap-1 rounded-sm px-2.5 text-xs font-medium ${
                             isSecret
                               ? 'bg-crimson/20 text-crimson'
                               : 'bg-emerald/15 text-emerald'
@@ -465,14 +465,14 @@ export function CampaignOverviewView({
       </div>
 
       {/* Bolsa común e inventario compartido */}
-      <section className="rounded-2xl border border-subtle bg-surface p-5">
+      <section className="rounded-sm border border-subtle bg-surface p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-text-primary">
             <Backpack className="h-5 w-5 text-gold" aria-hidden="true" />
             Bolsa Común e Inventario del Grupo
           </h2>
           <div className="space-y-1 text-right">
-            <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-end gap-2 rounded-sm border border-subtle bg-elevated px-3 py-2 text-xs">
               <Coins className="h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
               {CURRENCY_METADATA.filter((m) => m.key !== 'ep' || campaign.partyCurrency.ep > 0).map(
                 (meta) => (
@@ -510,7 +510,7 @@ export function CampaignOverviewView({
               return (
                 <li
                   key={item.id}
-                  className={`rounded-xl border p-3.5 ${
+                  className={`rounded-sm border p-3.5 ${
                     isSecret
                       ? 'border-crimson/40 bg-crimson/5'
                       : 'border-subtle bg-elevated/50'
@@ -527,7 +527,7 @@ export function CampaignOverviewView({
                       <button
                         type="button"
                         onClick={() => void togglePartyItemVisibility(db, campaign.id, item.id)}
-                        className={`inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs ${
+                        className={`inline-flex min-h-7 shrink-0 items-center gap-1 rounded-sm px-2 text-xs ${
                           isSecret ? 'bg-crimson/20 text-crimson' : 'bg-emerald/15 text-emerald'
                         }`}
                       >
@@ -550,7 +550,7 @@ export function CampaignOverviewView({
 
       {/* Notas compartidas vs privadas DM */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-subtle bg-surface p-5">
+        <section className="rounded-sm border border-subtle bg-surface p-5">
           <label htmlFor="shared-notes" className="block font-display text-lg font-semibold text-text-primary">
             Notas Compartidas del Grupo
           </label>
@@ -565,13 +565,13 @@ export function CampaignOverviewView({
             readOnly={!isDm}
             value={isDm ? sharedDraft : campaign.sharedNotes}
             onChange={(e) => setSharedDraft(e.target.value)}
-            className="mt-3 w-full rounded-xl border border-subtle bg-canvas p-3 text-sm text-text-primary read-only:opacity-85"
+            className="mt-3 w-full rounded-sm border border-subtle bg-canvas p-3 text-sm text-text-primary read-only:opacity-85"
           />
           {isDm ? (
             <button
               type="button"
               onClick={() => void handleSaveNotes()}
-              className="mt-3 min-h-10 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a] hover:opacity-90"
+              className="mt-3 min-h-10 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
             >
               Guardar notas
             </button>
@@ -579,7 +579,7 @@ export function CampaignOverviewView({
         </section>
 
         {isDm && !hideDmSecrets ? (
-          <section className="rounded-2xl border border-crimson/40 bg-surface p-5">
+          <section className="rounded-sm border border-crimson/40 bg-surface p-5">
             <label
               htmlFor="dm-private-notes"
               className="flex items-center gap-2 font-display text-lg font-semibold text-crimson"
@@ -595,18 +595,18 @@ export function CampaignOverviewView({
               rows={5}
               value={dmDraft}
               onChange={(e) => setDmDraft(e.target.value)}
-              className="mt-3 w-full rounded-xl border border-crimson/40 bg-canvas p-3 text-sm text-text-primary"
+              className="mt-3 w-full rounded-sm border border-crimson/40 bg-canvas p-3 text-sm text-text-primary"
             />
             <button
               type="button"
               onClick={() => void handleSaveNotes()}
-              className="mt-3 min-h-10 rounded-lg border border-crimson bg-crimson/15 px-4 text-sm font-semibold text-crimson hover:bg-crimson/25"
+              className="mt-3 min-h-10 rounded-sm border border-crimson bg-crimson/15 px-4 text-sm font-semibold text-crimson hover:bg-crimson/25"
             >
               Guardar secreto DM
             </button>
           </section>
         ) : (
-          <section className="flex flex-col justify-between rounded-2xl border border-emerald/40 bg-surface p-5">
+          <section className="flex flex-col justify-between rounded-sm border border-emerald/40 bg-surface p-5">
             <div>
               <h2 className="font-display text-lg font-semibold text-emerald">
                 Notas Personales Protegidas
@@ -618,7 +618,7 @@ export function CampaignOverviewView({
             <button
               type="button"
               onClick={onOpenNotes}
-              className="mt-4 inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald bg-emerald/15 px-4 text-sm font-semibold text-emerald hover:bg-emerald/25"
+              className="mt-4 inline-flex min-h-10 items-center justify-center rounded-sm border border-emerald bg-emerald/15 px-4 text-sm font-semibold text-emerald hover:bg-emerald/25"
             >
               Abrir mis notas y grupo
             </button>

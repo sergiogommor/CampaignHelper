@@ -5,26 +5,26 @@
 :root {
   color-scheme: light dark;
 
-  --canvas-light: #f6f1e7;
-  --canvas-dark: #0f1117;
-  --surface-light: #fffdf8;
-  --surface-dark: #161923;
-  --elevated-light: #efe7d8;
-  --elevated-dark: #1f2433;
-  --border-light: #d7ccb8;
-  --border-dark: #2e354a;
-  --text-primary-light: #1e1a16;
-  --text-primary-dark: #f0ece3;
-  --text-muted-light: #5f5549;
-  --text-muted-dark: #a6aec4;
-  --accent-gold-light: #946200;
-  --accent-gold-dark: #e6b85c;
-  --accent-crimson-light: #a62639;
-  --accent-crimson-dark: #e8687a;
-  --accent-arcane-light: #4f46a5;
-  --accent-arcane-dark: #9ba5ff;
-  --accent-emerald-light: #146c43;
-  --accent-emerald-dark: #52d194;
+  --canvas-light: #f4f2ee;
+  --canvas-dark: #09090b;
+  --surface-light: #ffffff;
+  --surface-dark: #111114;
+  --elevated-light: #eae6df;
+  --elevated-dark: #1a1a1f;
+  --border-light: #d1cbc2;
+  --border-dark: #2c2a2e;
+  --text-primary-light: #111114;
+  --text-primary-dark: #f4f1ea;
+  --text-muted-light: #57534e;
+  --text-muted-dark: #9e9891;
+  --accent-gold-light: #b91c1c;
+  --accent-gold-dark: #dc2626;
+  --accent-crimson-light: #991b1b;
+  --accent-crimson-dark: #f87171;
+  --accent-arcane-light: #3f3f46;
+  --accent-arcane-dark: #d4d4d8;
+  --accent-emerald-light: #1f5c3a;
+  --accent-emerald-dark: #5c9e78;
 
   --color-canvas: var(--canvas-light);
   --color-surface: var(--surface-light);
@@ -87,9 +87,15 @@ body {
   min-block-size: 100dvb;
   background-color: var(--color-canvas);
   color: var(--color-text-primary);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-feature-settings: 'kern' 1, 'liga' 1;
   line-height: 1.5;
   text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  font-optical-sizing: auto;
+  letter-spacing: -0.015em;
 }
 
 /* Native modal dialog rules per Modern Web Guidance */
@@ -98,8 +104,8 @@ dialog:modal {
   background-color: var(--color-surface);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border);
-  border-radius: 1rem;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.55);
+  border-radius: 2px;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.65);
   max-inline-size: min(46rem, calc(100dvw - 2rem));
   inline-size: 100%;
   max-block-size: calc(100dvb - 2.5rem);
@@ -113,8 +119,7 @@ dialog[open] {
 }
 
 dialog::backdrop {
-  background-color: rgb(6 8 14 / 0.72);
-  backdrop-filter: blur(4px);
+  background-color: rgb(0 0 0 / 0.78);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -152,17 +157,10 @@ textarea {
   inset-inline-start: 0.75rem;
   z-index: 100;
   padding: 0.625rem 1rem;
-  border-radius: 0.5rem;
+  border-radius: 2px;
   background-color: var(--color-accent-gold);
-  color: #11131a;
+  color: #ffffff;
   font-weight: 600;
-}
-
-/* Subtle fantasy texture surface for hero headers */
-.arcane-header-bg {
-  background-image:
-    radial-gradient(circle at 12% 20%, color-mix(in srgb, var(--color-accent-gold) 14%, transparent), transparent 45%),
-    radial-gradient(circle at 88% 8%, color-mix(in srgb, var(--color-accent-arcane) 16%, transparent), transparent 45%);
 }
 
 /* Responsive scroll containers */
@@ -204,7 +202,7 @@ textarea {
   }
   *::-webkit-scrollbar-thumb {
     background: var(--color-border);
-    border-radius: 999px;
+    border-radius: 0;
   }
   *::-webkit-scrollbar-track {
     background: var(--color-canvas);

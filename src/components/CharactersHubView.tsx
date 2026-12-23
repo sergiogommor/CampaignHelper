@@ -6,9 +6,7 @@ import {
   Plus,
   Search,
   Shield,
-  Sparkles,
-  Users,
-} from 'lucide-react';
+} from './icons.tsx';
 import type { AbilityKey, CampaignDoc, CharacterDoc } from '../domain/schemas.ts';
 import {
   ABILITY_LABELS,
@@ -84,8 +82,7 @@ export function CharactersHubView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-2xl font-bold text-text-primary">
-            <Users className="h-6 w-6 text-gold" aria-hidden="true" />
+          <h1 className="font-display text-2xl font-semibold text-text-primary">
             Mis Personajes (Multi-Campaña)
           </h1>
           <p className="mt-1 text-sm text-text-muted">
@@ -95,7 +92,7 @@ export function CharactersHubView({
         <button
           type="button"
           onClick={onOpenCreator}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gold px-4 text-sm font-semibold text-[#11131a] hover:opacity-90"
+          className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Crear Personaje
@@ -118,7 +115,7 @@ export function CharactersHubView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por nombre, especie, clase o jugador..."
-              className="min-h-11 w-full rounded-xl border border-subtle bg-surface pl-10 pr-3 text-sm"
+              className="min-h-11 w-full rounded-sm border border-subtle bg-surface pl-10 pr-3 text-sm"
             />
           </div>
           <div>
@@ -129,7 +126,7 @@ export function CharactersHubView({
               id="hub-camp-filter"
               value={campaignFilter}
               onChange={(e) => setCampaignFilter(e.target.value)}
-              className="min-h-11 rounded-xl border border-subtle bg-surface px-3 text-sm"
+              className="min-h-11 rounded-sm border border-subtle bg-surface px-3 text-sm"
             >
               <option value="all">Todas las campañas ({characters.length})</option>
               <option value={VAULT_CAMPAIGN_ID}>
@@ -146,18 +143,20 @@ export function CharactersHubView({
       </search>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-subtle bg-surface p-8 text-center">
-          <Sparkles className="mx-auto h-8 w-8 text-gold" aria-hidden="true" />
-          <p className="mt-3 text-sm text-text-muted">
-            No hay personajes que coincidan con el filtro. Crea tu primer héroe con el asistente guiado (Warforged, Blood Hunter, PHB 2024 o clases 3rd-party).
+        <div className="rounded-sm border border-subtle border-l-2 border-l-gold bg-surface p-6">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-crimson">
+            Sin resultados
+          </p>
+          <p className="mt-1.5 text-sm text-text-muted">
+            No hay personajes que coincidan con el filtro actual. Crea uno nuevo con el asistente guiado (PHB 2024, Warforged, Blood Hunter y catálogo extendido).
           </p>
           <button
             type="button"
             onClick={onOpenCreator}
-            className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-gold px-4 text-sm font-semibold text-[#11131a]"
+            className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Crear Personaje
+            Crear personaje
           </button>
         </div>
       ) : (
@@ -168,12 +167,12 @@ export function CharactersHubView({
             return (
               <article
                 key={char.id}
-                className="flex flex-col justify-between rounded-2xl border border-subtle bg-surface p-5 transition-colors hover:border-gold/50"
+                className="flex flex-col justify-between rounded-sm border border-subtle bg-surface p-5 transition-colors hover:border-gold/50"
               >
                 <div>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="inline-block rounded-md bg-elevated px-2 py-0.5 text-[11px] font-medium text-gold">
+                      <span className="inline-block rounded-sm bg-elevated px-2 py-0.5 text-[11px] font-medium text-gold">
                         {campTitle}
                       </span>
                       <h2 className="mt-1.5 font-display text-xl font-semibold text-text-primary">
@@ -187,7 +186,7 @@ export function CharactersHubView({
                         {char.subclass ? ` · ${char.subclass}` : ''}
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-xs font-semibold">
+                    <span className="inline-flex items-center gap-1 rounded-sm border border-subtle bg-elevated px-2.5 py-1 text-xs font-semibold">
                       <Shield className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
                       CA {char.armorClass}
                     </span>
@@ -219,9 +218,9 @@ export function CharactersHubView({
                       </span>
                       <span className="font-mono text-text-muted">{char.hitPoints.hitDice}</span>
                     </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-canvas">
                       <div
-                        className="h-full rounded-full bg-emerald"
+                        className="h-full rounded-sm bg-emerald"
                         style={{ width: `${Math.max(0, Math.min(100, hpPct))}%` }}
                       />
                     </div>
@@ -243,7 +242,7 @@ export function CharactersHubView({
                   <button
                     type="button"
                     onClick={() => onOpenSheet(char.id)}
-                    className="min-h-9 flex-1 rounded-lg bg-gold px-3 text-xs font-semibold text-[#11131a] hover:opacity-90"
+                    className="min-h-9 flex-1 rounded-sm bg-gold px-3 text-xs font-semibold text-white hover:opacity-90"
                   >
                     Abrir Hoja
                   </button>
@@ -251,7 +250,7 @@ export function CharactersHubView({
                     type="button"
                     aria-label={`Duplicar ${char.name} en Bóveda`}
                     onClick={() => void handleQuickDuplicate(char)}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-sm border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     Clonar
@@ -260,7 +259,7 @@ export function CharactersHubView({
                     type="button"
                     aria-label={`Exportar ficha de ${char.name}`}
                     onClick={() => void handleQuickExport(char)}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-sm border border-subtle bg-elevated px-2.5 text-xs hover:border-gold"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     JSON

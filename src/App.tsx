@@ -7,15 +7,16 @@ import {
   Crown,
   Database,
   Eye,
+  Map as MapIcon,
   Plus,
   ScrollText,
   Search,
-  Sparkles,
+  ShieldAlert,
   Swords,
   Trash2,
   UserRound,
   Users,
-} from 'lucide-react';
+} from './components/icons.tsx';
 import { db, deleteCampaignCascade } from './db/database.ts';
 import type {
   CharacterDoc,
@@ -36,6 +37,8 @@ import { LorePreviewView } from './components/LorePreviewView.tsx';
 import { PartyAndNotesView } from './components/PartyAndNotesView.tsx';
 import { CharactersHubView } from './components/CharactersHubView.tsx';
 import { CombatView } from './components/CombatView.tsx';
+import { DmToolkitView } from './components/DmToolkitView.tsx';
+import { WorldMapsView } from './components/WorldMapsView.tsx';
 import { CharacterCreatorModal } from './components/CharacterCreatorModal.tsx';
 import { CharacterSheetModal } from './components/CharacterSheetModal.tsx';
 import { VAULT_CAMPAIGN_ID } from './db/database.ts';
@@ -129,17 +132,32 @@ export function App() {
       [activeId],
     ) ?? [];
 
-  // Atajo global Ctrl+K / Cmd+K
+  // Atajos globales Ctrl+K / Cmd+K y Alt+D (Pantalla DM)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen((prev) => !prev);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === 'd' && activeId) {
+        event.preventDefault();
+        setSection('dm_toolkit');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [activeId]);
 
   const notify = (msg: string) => {
     setStatusMessage(msg);
@@ -182,8 +200,10 @@ export function App() {
     { id: 'overview', label: 'Panel', icon: Compass },
     { id: 'sessions', label: 'Sesiones', icon: ScrollText },
     { id: 'lore', label: 'Enciclopedia', icon: BookOpen },
+    { id: 'maps', label: 'Mapas', icon: MapIcon },
     { id: 'party', label: 'Grupo y Notas', icon: Users },
     { id: 'combat', label: 'Combate', icon: Swords },
+    { id: 'dm_toolkit', label: 'Pantalla DM', icon: ShieldAlert },
   ];
 
   return (
@@ -195,12 +215,13 @@ export function App() {
       {/* Barra lateral en escritorio / cabecera adaptable en móvil */}
       <aside className="border-b border-subtle bg-surface lg:flex lg:w-72 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-4 py-4 lg:border-b lg:border-subtle">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 font-display text-lg font-bold tracking-wide text-gold">
-              <Crown className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Grimorio Local</span>
+          <div className="min-w-0 border-l-2 border-l-gold pl-2.5">
+            <p className="truncate font-display text-lg font-semibold tracking-tight text-text-primary">
+              Grimorio Local
             </p>
-            <p className="text-xs text-text-muted">D&amp;D 5e / 2024 · 100% Offline</p>
+            <p className="font-mono text-[10px] uppercase tracking-wider text-text-muted">
+              D&amp;D 5e / 2024 · Offline
+            </p>
           </div>
           <ThemeSelector />
         </div>
@@ -228,7 +249,7 @@ export function App() {
                 setSelectedCampaignId(e.target.value || null);
                 setPreviewAsPlayer(false);
               }}
-              className="min-h-10 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm text-text-primary"
+              className="min-h-10 w-full rounded-sm border border-subtle bg-canvas px-3 text-sm text-text-primary"
             >
               {!campaigns || campaigns.length === 0 ? (
                 <option value="">Sin campañas locales</option>
@@ -255,10 +276,10 @@ export function App() {
                           type="button"
                           aria-current={active ? 'page' : undefined}
                           onClick={() => setSection(item.id)}
-                          className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors ${
+                          className={`flex min-h-10 w-full items-center gap-2.5 rounded-sm border-l-2 px-3 text-sm font-medium transition-colors ${
                             active
-                              ? 'bg-elevated text-gold border border-gold/40'
-                              : 'border border-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
+                              ? 'border-l-gold bg-elevated text-text-primary'
+                              : 'border-l-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
                           }`}
                         >
                           <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -273,17 +294,17 @@ export function App() {
                   type="button"
                   aria-current={section === 'characters' ? 'page' : undefined}
                   onClick={() => setSection('characters')}
-                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-sm border-l-2 px-3 text-sm font-medium transition-colors ${
                     section === 'characters'
-                      ? 'bg-elevated text-gold border border-gold/40'
-                      : 'border border-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
+                      ? 'border-l-gold bg-elevated text-text-primary'
+                      : 'border-l-transparent text-text-muted hover:bg-elevated/60 hover:text-text-primary'
                   }`}
                 >
                   <span className="inline-flex items-center gap-2.5">
                     <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Mis Personajes</span>
                   </span>
-                  <span className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-[11px] text-gold">
+                  <span className="rounded-sm border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-gold">
                     {allCharacters.length}
                   </span>
                 </button>
@@ -296,13 +317,13 @@ export function App() {
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="inline-flex min-h-10 items-center justify-between gap-2 rounded-lg border border-subtle bg-elevated px-3 text-sm text-text-muted transition-colors hover:border-gold hover:text-text-primary"
+              className="inline-flex min-h-10 items-center justify-between gap-2 rounded-sm border border-subtle bg-elevated px-3 text-sm text-text-muted transition-colors hover:border-gold hover:text-text-primary"
             >
               <span className="inline-flex items-center gap-2 truncate">
                 <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Buscar</span>
               </span>
-              <kbd className="hidden rounded border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+              <kbd className="hidden rounded-sm border border-subtle bg-surface px-1.5 py-0.5 font-mono text-[10px] sm:inline">
                 Ctrl+K
               </kbd>
             </button>
@@ -313,7 +334,7 @@ export function App() {
                 setIoInitialTab(activeCampaign ? 'export' : 'import');
                 setIoModalOpen(true);
               }}
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gold/50 bg-gold/15 px-3 text-sm font-semibold text-gold transition-colors hover:bg-gold/25"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-gold/60 bg-gold/10 px-3 text-sm font-semibold text-gold transition-colors hover:bg-gold/20"
             >
               <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>JSON Sync</span>
@@ -337,7 +358,7 @@ export function App() {
                 type="button"
                 aria-label={`Eliminar campaña ${activeCampaign.title}`}
                 onClick={() => void handleDeleteActive()}
-                className="rounded p-1 text-text-muted hover:text-crimson"
+                className="rounded-sm p-1 text-text-muted hover:text-crimson"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -352,20 +373,20 @@ export function App() {
 
       {/* Área principal */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-surface/80 px-4 py-3 sm:px-6">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-surface px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald/40 bg-emerald/10 px-2.5 py-1 font-medium text-emerald">
-              <Database className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-text-muted">
+              <Database className="h-3.5 w-3.5 text-emerald" aria-hidden="true" />
               Local · Sin servidor
             </span>
             {activeCampaign ? (
               <span
-                className={`rounded-full px-2.5 py-1 font-medium ${
+                className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider ${
                   isDm
                     ? previewAsPlayer
-                      ? 'bg-gold/20 text-gold'
-                      : 'bg-crimson/15 text-crimson'
-                    : 'bg-arcane/20 text-arcane'
+                      ? 'border-gold/50 bg-gold/10 text-gold'
+                      : 'border-crimson/50 bg-crimson/10 text-crimson'
+                    : 'border-subtle bg-elevated text-text-primary'
                 }`}
               >
                 {isDm
@@ -383,9 +404,9 @@ export function App() {
                 type="button"
                 aria-pressed={previewAsPlayer}
                 onClick={() => setPreviewAsPlayer((prev) => !prev)}
-                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-sm border px-3 text-xs font-medium transition-colors ${
                   previewAsPlayer
-                    ? 'border-gold bg-gold/20 text-gold'
+                    ? 'border-gold bg-gold/15 text-gold'
                     : 'border-subtle bg-elevated text-text-primary hover:border-gold'
                 }`}
               >
@@ -399,7 +420,7 @@ export function App() {
                 setIoInitialTab('import');
                 setIoModalOpen(true);
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-subtle bg-elevated px-3 text-xs font-medium text-text-primary hover:border-gold"
             >
               Importar JSON
             </button>
@@ -432,31 +453,33 @@ export function App() {
               onNotify={notify}
             />
           ) : !activeCampaign ? (
-            <section className="arcane-header-bg mx-auto max-w-2xl rounded-3xl border border-subtle bg-surface p-8 text-center shadow-xl">
-              <Sparkles className="mx-auto h-10 w-10 text-gold" aria-hidden="true" />
-              <h1 className="mt-4 font-display text-3xl font-bold tracking-wide text-text-primary">
-                Bienvenido a Grimorio Local
+            <section className="max-w-3xl rounded-sm border border-subtle border-l-2 border-l-gold bg-surface p-6 sm:p-8">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-crimson">
+                Almacenamiento local · IndexedDB
+              </p>
+              <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
+                Sin campaña activa
               </h1>
-              <p className="mt-3 text-sm leading-relaxed text-text-muted sm:text-base">
-                Gestiona tus campañas y personajes de <strong>Dungeons &amp; Dragons (5e / 2024)</strong> directamente en tu navegador sobre IndexedDB (NoSQL). Sin cuentas, sin nube y compartiendo avances mediante archivos JSON validados con Zod.
+              <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-text-muted">
+                Carga la campaña de ejemplo para probar el gestor, crea una nueva desde cero, importa un archivo JSON de tu Dungeon Master o abre un personaje en tu bóveda local.
               </p>
 
-              <div className="mt-7 flex flex-wrap justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCreatorOpen(true)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald px-5 text-sm font-semibold text-[#0d1412] hover:opacity-90"
-                >
-                  <UserRound className="h-4 w-4" aria-hidden="true" />
-                  Crear Personaje (PHB 2024 / Warforged / Blood Hunter)
-                </button>
+              <div className="mt-6 flex flex-wrap gap-2.5">
                 <button
                   type="button"
                   onClick={() => void handleLoadDemo()}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gold px-5 text-sm font-semibold text-[#11131a] hover:opacity-90"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-sm bg-gold px-4 text-sm font-semibold text-white hover:opacity-90"
                 >
                   <Crown className="h-4 w-4" aria-hidden="true" />
-                  Cargar Campaña Demo (D&amp;D 5e 2024)
+                  Cargar campaña de ejemplo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewCampaignOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-sm border border-subtle bg-elevated px-4 text-sm font-medium text-text-primary hover:border-gold"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Crear campaña nueva
                 </button>
                 <button
                   type="button"
@@ -464,18 +487,18 @@ export function App() {
                     setIoInitialTab('import');
                     setIoModalOpen(true);
                   }}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gold/50 bg-elevated px-5 text-sm font-semibold text-gold hover:bg-gold/15"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-sm border border-subtle bg-canvas px-4 text-sm font-medium text-text-primary hover:border-gold"
                 >
                   <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-                  Importar JSON de Campaña
+                  Importar JSON
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNewCampaignOpen(true)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-subtle bg-canvas px-5 text-sm font-medium text-text-primary hover:border-gold"
+                  onClick={() => setCreatorOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-sm border border-subtle bg-canvas px-4 text-sm font-medium text-text-primary hover:border-gold"
                 >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Crear campaña desde cero
+                  <UserRound className="h-4 w-4" aria-hidden="true" />
+                  Crear personaje
                 </button>
               </div>
             </section>
@@ -507,6 +530,15 @@ export function App() {
               hideDmSecrets={hideDmSecrets}
               onNotify={notify}
             />
+          ) : section === 'maps' ? (
+            <WorldMapsView
+              campaign={activeCampaign}
+              lore={lore}
+              isDm={isDm}
+              hideDmSecrets={hideDmSecrets}
+              onNavigateLore={() => setSection('lore')}
+              onNotify={notify}
+            />
           ) : section === 'combat' ? (
             <CombatView
               campaignId={activeCampaign.id}
@@ -515,6 +547,15 @@ export function App() {
               diceLogs={diceLogs}
               isDm={isDm}
               hideDmSecrets={hideDmSecrets}
+              onNotify={notify}
+            />
+          ) : section === 'dm_toolkit' ? (
+            <DmToolkitView
+              campaign={activeCampaign}
+              characters={characters}
+              isDm={isDm}
+              hideDmSecrets={hideDmSecrets}
+              onNavigateSection={(next) => setSection(next)}
               onNotify={notify}
             />
           ) : (
@@ -541,6 +582,8 @@ export function App() {
         campaigns={campaigns ?? []}
         characters={characters}
         playerNotes={playerNotes}
+        encounters={encounters}
+        lore={lore}
         onImported={(campId, message, bundleType) => {
           if (bundleType === 'standalone_character') {
             setSection('characters');

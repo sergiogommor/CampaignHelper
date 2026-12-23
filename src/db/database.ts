@@ -11,6 +11,7 @@ import {
   type CharacterSize,
   type CharacterWeapon,
   type ClassSource,
+  type CombatLogEntry,
   type Condition,
   type CreatureType,
   type Currency,
@@ -29,10 +30,13 @@ import {
   type QuestStatus,
   type SessionDoc,
   type SkillKey,
+  type SnapshotDoc,
   type SpellSlot,
   type SystemEdition,
   type TimelineEvent,
   type Visibility,
+  CONDITION_LABELS,
+  CURRENT_SCHEMA_VERSION,
   GRID_CELLS_BY_SIZE,
   abilityModifier,
   proficiencyBonusForLevel,
@@ -45,7 +49,7 @@ import {
   getCombatantOccupiedCells,
   getTerrainOccupiedCells,
 } from '../domain/tacticalGrid.ts';
-import { getHemocraftDieSides } from '../data/compendium2024.ts';
+import { buildDefaultSpellSlots, findClassForCharacter, getHemocraftDieSides } from '../data/compendium2024.ts';
 
 /**
  * ID reservado para personajes guardados en la Bóveda Personal del jugador
@@ -61,6 +65,7 @@ export class ArcanaVaultDB extends Dexie {
   playerNotes!: Table<PlayerNoteDoc, string>;
   encounters!: Table<EncounterDoc, string>;
   diceLogs!: Table<DiceRollDoc, string>;
+  snapshots!: Table<SnapshotDoc, string>;
 
   constructor(databaseName = 'ArcanaVaultDB') {
     super(databaseName);
@@ -73,6 +78,10 @@ export class ArcanaVaultDB extends Dexie {
       playerNotes: 'id, campaignId, linkedEntityId, *tags, pinned, updatedAt',
       encounters: 'id, campaignId, status, visibility, updatedAt',
       diceLogs: 'id, campaignId, createdAt',
+    });
+
+    this.version(2).stores({
+      snapshots: 'id, campaignId, createdAt',
     });
   }
 }
@@ -129,10 +138,86 @@ export async function createCampaign(
   return doc;
 }
 
+export async function createCampaignSnapshot(
+  targetDb: ArcanaVaultDB,
+  campaignId: string,
+  reason: string,
+): Promise<SnapshotDoc | undefined> {
+  const campaign = await targetDb.campaigns.get(campaignId);
+  if (!campaign) return undefined;
+
+  const [sessions, lore, characters, playerNotes, encounters, diceLogs] = await Promise.all([
+    targetDb.sessions.where('campaignId').equals(campaignId).toArray(),
+    targetDb.lore.where('campaignId').equals(campaignId).toArray(),
+    targetDb.characters.where('campaignId').equals(campaignId).toArray(),
+    targetDb.playerNotes.where('campaignId').equals(campaignId).toArray(),
+    targetDb.encounters.where('campaignId').equals(campaignId).toArray(),
+    targetDb.diceLogs.where('campaignId').equals(campaignId).toArray(),
+  ]);
+
+  const timestamp = nowIso();
+  const payload = {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    bundleType: 'dm_full_backup' as const,
+    exportedAt: timestamp,
+    appName: 'arcana-vault' as const,
+    campaign,
+    sessions,
+    lore,
+    characters,
+    playerNotes,
+    encounters,
+    diceLogs,
+  };
+
+  const doc: SnapshotDoc = {
+    id: createId('snap'),
+    campaignId: campaign.id,
+    campaignTitle: campaign.title,
+    reason,
+    createdAt: timestamp,
+    payloadJson: JSON.stringify(payload),
+  };
+
+  await targetDb.snapshots.put(doc);
+
+  // Conservar solo los últimos 8 snapshots por campaña
+  const allForCampaign = await targetDb.snapshots
+    .where('campaignId')
+    .equals(campaignId)
+    .toArray();
+  const sorted = allForCampaign.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (sorted.length > 8) {
+    await targetDb.snapshots.bulkDelete(sorted.slice(8).map((s) => s.id));
+  }
+
+  return doc;
+}
+
+export async function listCampaignSnapshots(
+  targetDb: ArcanaVaultDB,
+  campaignId?: string,
+): Promise<SnapshotDoc[]> {
+  const items = campaignId
+    ? await targetDb.snapshots.where('campaignId').equals(campaignId).toArray()
+    : await targetDb.snapshots.toArray();
+  return items.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function deleteCampaignSnapshot(
+  targetDb: ArcanaVaultDB,
+  snapshotId: string,
+): Promise<void> {
+  await targetDb.snapshots.delete(snapshotId);
+}
+
 export async function deleteCampaignCascade(
   targetDb: ArcanaVaultDB,
   campaignId: string,
 ): Promise<void> {
+  // Guardar snapshot automático antes de eliminar para permitir recuperación local
+  await createCampaignSnapshot(targetDb, campaignId, 'Antes de eliminar campaña');
+
   await targetDb.transaction(
     'rw',
     [
@@ -656,10 +741,17 @@ export async function performCharacterRest(
         }
       : character.hitPoints;
 
+  const nextResources = character.classResources?.map((res) =>
+    res.rechargeOn === 'short_rest' || restType === 'long'
+      ? { ...res, current: res.max }
+      : res,
+  );
+
   const updated: CharacterDoc = {
     ...character,
     hitPoints: nextHp,
     spellSlots: nextSlots,
+    ...(nextResources !== undefined ? { classResources: nextResources } : {}),
     activeCrimsonRite: undefined,
     heroicInspiration:
       restType === 'long' && isHuman ? true : character.heroicInspiration,
@@ -667,6 +759,121 @@ export async function performCharacterRest(
   };
   await targetDb.characters.put(updated);
   return updated;
+}
+
+export async function levelUpCharacter(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  input: {
+    hpGain: number;
+    asi?: Partial<AbilityScores>;
+    featName?: string;
+    featDescription?: string;
+    refreshSpellSlots?: boolean;
+  },
+): Promise<CharacterDoc | undefined> {
+  const character = await targetDb.characters.get(characterId);
+  if (!character) return undefined;
+
+  const nextLevel = Math.min(20, character.level + 1);
+  if (nextLevel === character.level) return character;
+
+  const nextAbilities: AbilityScores = { ...character.abilities };
+  if (input.asi) {
+    for (const key of ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const) {
+      const bonus = input.asi[key];
+      if (bonus && bonus > 0) {
+        nextAbilities[key] = Math.min(20, nextAbilities[key] + bonus);
+      }
+    }
+  }
+
+  const gain = Math.max(1, Math.floor(input.hpGain));
+  const hitDieMatch = character.hitPoints.hitDice.match(/d(\d+)/i);
+  const hitDieSides = hitDieMatch ? Number(hitDieMatch[1]) : 8;
+
+  const nextFeatures = input.featName?.trim()
+    ? [
+        ...character.features,
+        {
+          id: createId('feat'),
+          name: input.featName.trim(),
+          source: `Dote / Rasgo (Nv. ${nextLevel})`,
+          description: input.featDescription?.trim() || 'Obtenido al subir de nivel.',
+        },
+      ]
+    : character.features;
+
+  const matchedClass = findClassForCharacter(character.className);
+  const nextSlots =
+    input.refreshSpellSlots && matchedClass
+      ? buildDefaultSpellSlots(matchedClass.casterProgression, nextLevel)
+      : character.spellSlots;
+
+  const updated: CharacterDoc = {
+    ...character,
+    level: nextLevel,
+    proficiencyBonus: proficiencyBonusForLevel(nextLevel),
+    abilities: nextAbilities,
+    hitPoints: {
+      ...character.hitPoints,
+      max: character.hitPoints.max + gain,
+      current: character.hitPoints.current + gain,
+      hitDice: `${nextLevel}d${hitDieSides}`,
+    },
+    spellSlots: nextSlots,
+    features: nextFeatures,
+    updatedAt: nowIso(),
+  };
+
+  await targetDb.characters.put(updated);
+  return updated;
+}
+
+export async function castCharacterSpell(
+  targetDb: ArcanaVaultDB,
+  characterId: string,
+  spellId: string,
+  slotLevel: number,
+): Promise<{ character: CharacterDoc; roll: DiceRollDoc | null } | undefined> {
+  const character = await targetDb.characters.get(characterId);
+  if (!character) return undefined;
+  const spell = character.knownSpells?.find((s) => s.id === spellId);
+  if (!spell) return undefined;
+
+  let nextSlots = character.spellSlots;
+  if (slotLevel > 0) {
+    const slot = character.spellSlots.find((s) => s.level === slotLevel);
+    if (!slot || slot.used >= slot.max) {
+      throw new Error(`No quedan espacios de conjuro de nivel ${slotLevel}.`);
+    }
+    nextSlots = character.spellSlots.map((s) =>
+      s.level === slotLevel ? { ...s, used: Math.min(s.max, s.used + 1) } : s,
+    );
+  }
+
+  const nextConditions: Condition[] = spell.concentration
+    ? Array.from(new Set([...character.conditions, 'concentrating']))
+    : character.conditions;
+
+  const updated: CharacterDoc = {
+    ...character,
+    spellSlots: nextSlots,
+    conditions: nextConditions,
+    updatedAt: nowIso(),
+  };
+  await targetDb.characters.put(updated);
+
+  let roll: DiceRollDoc | null = null;
+  if (spell.damageDice?.trim()) {
+    roll = await rollCombatDice(targetDb, {
+      campaignId: character.campaignId,
+      label: `${character.name} · ${spell.name}${slotLevel > 0 ? ` (Nv.${slotLevel})` : ''}${spell.damageType ? ` (${spell.damageType})` : ''}`,
+      expression: spell.damageDice.trim(),
+    });
+  }
+
+  return { character: updated, roll };
 }
 
 export async function activateBloodHunterCrimsonRite(
@@ -1146,6 +1353,7 @@ export async function importPartyToEncounter(
       cover: 'none',
       tokenColor: ch.tokenColor,
       tokenIcon: ch.kind === 'pc' ? ch.tokenIcon : undefined,
+      avatarDataUrl: ch.avatarDataUrl,
       attacks: (ch.weapons ?? []).map((w) => {
         const mod = abilityModifier(ch.abilities[w.abilityUsed]);
         return {
@@ -1197,6 +1405,86 @@ export async function syncEncounterPcsToCharacters(
   return updatedCount;
 }
 
+export function appendCombatLog(
+  existing: readonly CombatLogEntry[] | undefined,
+  round: number,
+  kind: CombatLogEntry['kind'],
+  text: string,
+): CombatLogEntry[] {
+  const entry: CombatLogEntry = {
+    id: createId('log'),
+    round: Math.max(1, round),
+    timestamp: nowIso(),
+    kind,
+    text,
+  };
+  const next = [...(existing ?? []), entry];
+  return next.length > 80 ? next.slice(next.length - 80) : next;
+}
+
+export async function exportCombatLogToSession(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+): Promise<SessionDoc | undefined> {
+  const encounter = await targetDb.encounters.get(encounterId);
+  if (!encounter) return undefined;
+
+  const sessions = await targetDb.sessions
+    .where('campaignId')
+    .equals(encounter.campaignId)
+    .toArray();
+  const nextNum =
+    sessions.length > 0
+      ? Math.max(...sessions.map((s) => s.sessionNumber)) + 1
+      : 1;
+
+  const logs = encounter.combatLog ?? [];
+  const highlights =
+    logs.length > 0
+      ? logs.slice(-20).map((entry) => `[R${entry.round}] ${entry.text}`)
+      : [`Combate completado en ronda ${encounter.round}.`];
+
+  return await createSession(targetDb, {
+    campaignId: encounter.campaignId,
+    sessionNumber: nextNum,
+    title: `Registro: ${encounter.name}`,
+    summary: `Resumen automático del combate "${encounter.name}" (Ronda final: ${encounter.round}, ${encounter.combatants.length} combatientes).`,
+    highlights,
+    lootAwarded: [],
+    visibility: 'dm_only',
+  });
+}
+
+export async function createEncounterFloor(
+  targetDb: ArcanaVaultDB,
+  encounterId: string,
+  floorLabel: string,
+): Promise<EncounterDoc | undefined> {
+  const source = await targetDb.encounters.get(encounterId);
+  if (!source) return undefined;
+  const label = floorLabel.trim() || 'Planta adicional';
+  const rootParentId = source.parentEncounterId ?? source.id;
+
+  return await createEncounter(targetDb, {
+    campaignId: source.campaignId,
+    name: `${source.name.split(' · ')[0]} · ${label}`,
+    summary: `Planta vinculada: ${label}.`,
+    gridCols: source.gridCols,
+    gridRows: source.gridRows,
+    cellSizeFt: source.cellSizeFt,
+    mapTheme: source.mapTheme,
+    fogEnabled: source.fogEnabled,
+    parentEncounterId: rootParentId,
+    parentTerrainId: source.parentTerrainId,
+    isInterior: true,
+    visibility: source.visibility,
+  }).then(async (doc) => {
+    const withFloor: EncounterDoc = { ...doc, floorLabel: label };
+    await targetDb.encounters.put(withFloor);
+    return withFloor;
+  });
+}
+
 export async function startEncounterCombat(
   targetDb: ArcanaVaultDB,
   encounterId: string,
@@ -1229,11 +1517,20 @@ export async function startEncounterCombat(
     return a.name.localeCompare(b.name);
   });
 
+  const first = sorted[0];
+  const combatLog = appendCombatLog(
+    encounter.combatLog,
+    1,
+    'turn',
+    `Combate iniciado (${strategy}). Primero en actuar: ${first ? first.name : '—'}.`,
+  );
+
   return await updateEncounter(targetDb, encounterId, {
     combatants: sorted,
     status: 'active',
     round: 1,
     turnIndex: 0,
+    combatLog,
   });
 }
 
@@ -1261,10 +1558,62 @@ export async function advanceEncounterTurn(
     }
   }
 
+  let nextCombatants = encounter.combatants;
+  let nextLog = appendCombatLog(
+    encounter.combatLog,
+    nextRound,
+    'turn',
+    `Turno de ${encounter.combatants[nextIndex].name}.`,
+  );
+
+  // Al avanzar hacia delante, descontar duraciones automáticas de estados del combatiente que inicia turno
+  if (step === 1) {
+    const active = encounter.combatants[nextIndex];
+    if (active.conditionDurations && Object.keys(active.conditionDurations).length > 0) {
+      const updatedDurations: Partial<Record<Condition, number>> = {};
+      const expired: Condition[] = [];
+
+      for (const [condKey, rawTurns] of Object.entries(active.conditionDurations)) {
+        const cond = condKey as Condition;
+        if (typeof rawTurns !== 'number') continue;
+        const left = rawTurns - 1;
+        if (left <= 0) {
+          expired.push(cond);
+        } else {
+          updatedDurations[cond] = left;
+        }
+      }
+
+      const nextConditions = active.conditions.filter((cond) => !expired.includes(cond));
+      nextCombatants = encounter.combatants.map((c, idx) =>
+        idx === nextIndex
+          ? {
+              ...c,
+              conditions: nextConditions,
+              conditionDurations:
+                Object.keys(updatedDurations).length > 0 ? updatedDurations : undefined,
+              isConcentrating: expired.includes('concentrating') ? false : c.isConcentrating,
+            }
+          : c,
+      );
+
+      for (const cond of expired) {
+        nextLog = appendCombatLog(
+          nextLog,
+          nextRound,
+          'condition',
+          `Expiró ${CONDITION_LABELS[cond]} en ${active.name}.`,
+        );
+      }
+    }
+  }
+
   return await updateEncounter(targetDb, encounterId, {
+    combatants: nextCombatants,
     turnIndex: nextIndex,
     round: nextRound,
     status: 'active',
+    combatLog: nextLog,
   });
 }
 
@@ -1375,10 +1724,18 @@ export async function deployEncounterWave(
       : w,
   );
 
+  const combatLog = appendCombatLog(
+    encounter.combatLog,
+    encounter.round,
+    'wave',
+    `Oleada "${wave.name}" desplegada (${newCombatants.length} enemigo(s)).`,
+  );
+
   const updated = await updateEncounter(targetDb, encounterId, {
     combatants: nextCombatants,
     waves: nextWaves,
     turnIndex: nextTurnIndex,
+    combatLog,
   });
 
   if (!updated) return undefined;
@@ -1396,9 +1753,11 @@ export async function applyCombatantHpDelta(
   if (!encounter) return undefined;
   const amt = Math.max(0, Math.floor(amount));
   let concentrationDc: number | null = null;
+  let targetName = '';
 
   const nextCombatants = encounter.combatants.map((c) => {
     if (c.id !== combatantId) return c;
+    targetName = c.name;
     if (mode === 'temp') {
       return { ...c, hpTemp: Math.max(c.hpTemp, amt) };
     }
@@ -1428,8 +1787,28 @@ export async function applyCombatantHpDelta(
     };
   });
 
+  let combatLog = encounter.combatLog;
+  if (targetName) {
+    const label =
+      mode === 'damage'
+        ? `${targetName} recibe ${amt} de daño.`
+        : mode === 'heal'
+          ? `${targetName} recupera ${amt} PG.`
+          : `${targetName} obtiene ${amt} PG temporales.`;
+    combatLog = appendCombatLog(combatLog, encounter.round, 'hp', label);
+    if (concentrationDc !== null) {
+      combatLog = appendCombatLog(
+        combatLog,
+        encounter.round,
+        'concentration',
+        `Concentración en ${targetName}: salv. CON CD ${concentrationDc}.`,
+      );
+    }
+  }
+
   const updated = await updateEncounter(targetDb, encounterId, {
     combatants: nextCombatants,
+    combatLog,
   });
   if (!updated) return undefined;
   return { encounter: updated, concentrationDc };

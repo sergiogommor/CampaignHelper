@@ -258,6 +258,108 @@ export const PublicQuestSchema = z
   .strict();
 export type PublicQuest = z.infer<typeof PublicQuestSchema>;
 
+export const WorldMapPinSchema = z.object({
+  id: NonEmptyIdSchema,
+  xPct: z.number().min(0).max(100),
+  yPct: z.number().min(0).max(100),
+  title: z.string().min(1).max(140),
+  category: LoreCategorySchema,
+  linkedLoreId: NonEmptyIdSchema.optional(),
+  note: z.string().max(1000).optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  visibility: VisibilitySchema,
+});
+export type WorldMapPin = z.infer<typeof WorldMapPinSchema>;
+
+export const PublicWorldMapPinSchema = WorldMapPinSchema.extend({
+  visibility: z.literal('public'),
+}).strict();
+export type PublicWorldMapPin = z.infer<typeof PublicWorldMapPinSchema>;
+
+export const WorldMapDataSchema = z.object({
+  imageDataUrl: z.string().max(3_500_000).optional(),
+  pins: z.array(WorldMapPinSchema),
+});
+export type WorldMapData = z.infer<typeof WorldMapDataSchema>;
+
+export const PublicWorldMapDataSchema = z
+  .object({
+    imageDataUrl: z.string().max(3_500_000).optional(),
+    pins: z.array(PublicWorldMapPinSchema),
+  })
+  .strict();
+export type PublicWorldMapData = z.infer<typeof PublicWorldMapDataSchema>;
+
+export const WorldMapEntrySchema = z.object({
+  id: NonEmptyIdSchema,
+  title: z.string().min(1).max(160),
+  description: z.string().max(2000).optional(),
+  imageDataUrl: z.string().max(3_500_000).optional(),
+  pins: z.array(WorldMapPinSchema),
+  visibility: VisibilitySchema,
+});
+export type WorldMapEntry = z.infer<typeof WorldMapEntrySchema>;
+
+export const PublicWorldMapEntrySchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    title: z.string().min(1).max(160),
+    description: z.string().max(2000).optional(),
+    imageDataUrl: z.string().max(3_500_000).optional(),
+    pins: z.array(PublicWorldMapPinSchema),
+    visibility: z.literal('public'),
+  })
+  .strict();
+export type PublicWorldMapEntry = z.infer<typeof PublicWorldMapEntrySchema>;
+
+export const LoreAttitudeSchema = z.enum([
+  'allied',
+  'friendly',
+  'neutral',
+  'suspicious',
+  'hostile',
+]);
+export type LoreAttitude = z.infer<typeof LoreAttitudeSchema>;
+
+export const SpellSchoolSchema = z.enum([
+  'abjuration',
+  'conjuration',
+  'divination',
+  'enchantment',
+  'evocation',
+  'illusion',
+  'necromancy',
+  'transmutation',
+]);
+export type SpellSchool = z.infer<typeof SpellSchoolSchema>;
+
+export const CharacterSpellSchema = z.object({
+  id: NonEmptyIdSchema,
+  compendiumId: z.string().max(80).optional(),
+  name: z.string().min(1).max(140),
+  level: z.number().int().min(0).max(9),
+  school: SpellSchoolSchema,
+  castingTime: z.string().max(80),
+  range: z.string().max(80),
+  duration: z.string().max(80),
+  concentration: z.boolean(),
+  ritual: z.boolean(),
+  prepared: z.boolean(),
+  damageDice: z.string().max(40).optional(),
+  damageType: z.string().max(60).optional(),
+  summary: z.string().max(2000),
+});
+export type CharacterSpell = z.infer<typeof CharacterSpellSchema>;
+
+export const ClassResourceSchema = z.object({
+  id: NonEmptyIdSchema,
+  name: z.string().min(1).max(120),
+  current: z.number().int().min(0).max(100),
+  max: z.number().int().min(1).max(100),
+  rechargeOn: z.enum(['short_rest', 'long_rest']),
+});
+export type ClassResource = z.infer<typeof ClassResourceSchema>;
+
 export const CampaignDocSchema = z.object({
   id: NonEmptyIdSchema,
   title: z.string().min(1).max(160),
@@ -272,6 +374,8 @@ export const CampaignDocSchema = z.object({
   quests: z.array(QuestDocSchema),
   partyCurrency: CurrencySchema,
   partyInventory: z.array(InventoryItemSchema),
+  worldMap: WorldMapDataSchema.optional(),
+  worldMaps: z.array(WorldMapEntrySchema).optional(),
   dmPrivateNotes: z.string().max(30000).optional(),
   syncRevision: z.number().int().min(1),
   createdAt: IsoDateTimeSchema,
@@ -293,6 +397,8 @@ export const PublicCampaignPayloadSchema = z
     quests: z.array(PublicQuestSchema),
     partyCurrency: CurrencySchema.strict(),
     partyInventory: z.array(PublicInventoryItemSchema),
+    worldMap: PublicWorldMapDataSchema.optional(),
+    worldMaps: z.array(PublicWorldMapEntrySchema).optional(),
     syncRevision: z.number().int().min(1),
     createdAt: IsoDateTimeSchema,
     updatedAt: IsoDateTimeSchema,
@@ -356,6 +462,8 @@ export const LoreDocSchema = z.object({
   blocks: z.array(LoreBlockSchema),
   tags: z.array(z.string().max(60)),
   linkedEntityIds: z.array(NonEmptyIdSchema),
+  attitude: LoreAttitudeSchema.optional(),
+  factionAffinity: z.number().int().min(-5).max(5).optional(),
   visibility: VisibilitySchema,
   dmNotes: z.string().max(15000).optional(),
   updatedAt: IsoDateTimeSchema,
@@ -373,6 +481,8 @@ export const PublicLorePayloadSchema = z
     blocks: z.array(PublicLoreBlockSchema),
     tags: z.array(z.string().max(60)),
     linkedEntityIds: z.array(NonEmptyIdSchema),
+    attitude: LoreAttitudeSchema.optional(),
+    factionAffinity: z.number().int().min(-5).max(5).optional(),
     visibility: z.literal('public'),
     updatedAt: IsoDateTimeSchema,
   })
@@ -495,6 +605,9 @@ export const CharacterDocSchema = z.object({
   savingThrowProficiencies: z.array(AbilityKeySchema),
   skillProficiencies: z.record(SkillKeySchema, ProficiencyLevelSchema),
   spellSlots: z.array(SpellSlotSchema),
+  knownSpells: z.array(CharacterSpellSchema).optional(),
+  classResources: z.array(ClassResourceSchema).optional(),
+  avatarDataUrl: z.string().max(500_000).optional(),
   features: z.array(CharacterFeatureSchema),
   weapons: z.array(CharacterWeaponSchema).optional(),
   armors: z.array(CharacterArmorSchema).optional(),
@@ -571,6 +684,9 @@ export const PublicCharacterPayloadSchema = z
     savingThrowProficiencies: z.array(AbilityKeySchema),
     skillProficiencies: z.record(SkillKeySchema, ProficiencyLevelSchema),
     spellSlots: z.array(SpellSlotSchema.strict()),
+    knownSpells: z.array(CharacterSpellSchema.strict()).optional(),
+    classResources: z.array(ClassResourceSchema.strict()).optional(),
+    avatarDataUrl: z.string().max(500_000).optional(),
     features: z.array(CharacterFeatureSchema.strict()),
     weapons: z.array(CharacterWeaponSchema.strict()).optional(),
     armors: z.array(CharacterArmorSchema.strict()).optional(),
@@ -808,6 +924,18 @@ export const EncounterWaveSchema = z.object({
 });
 export type EncounterWave = z.infer<typeof EncounterWaveSchema>;
 
+export const AoeShapeSchema = z.enum(['sphere', 'cube', 'cone', 'line']);
+export type AoeShape = z.infer<typeof AoeShapeSchema>;
+
+export const CombatLogEntrySchema = z.object({
+  id: NonEmptyIdSchema,
+  round: z.number().int().min(1),
+  timestamp: IsoDateTimeSchema,
+  text: z.string().max(600),
+  kind: z.enum(['turn', 'hp', 'condition', 'wave', 'concentration', 'info']),
+});
+export type CombatLogEntry = z.infer<typeof CombatLogEntrySchema>;
+
 export const EncounterCombatantSchema = z.object({
   id: NonEmptyIdSchema,
   name: z.string().min(1).max(140),
@@ -818,6 +946,7 @@ export const EncounterCombatantSchema = z.object({
   hpTemp: z.number().int().min(0).default(0),
   armorClass: z.number().int().min(1).max(40),
   conditions: z.array(ConditionSchema),
+  conditionDurations: z.record(ConditionSchema, z.number().int().min(1).max(100)).optional(),
   isConcentrating: z.boolean().default(false),
   visibility: VisibilitySchema,
   sourceCharacterId: NonEmptyIdSchema.optional(),
@@ -837,6 +966,7 @@ export const EncounterCombatantSchema = z.object({
   waveId: NonEmptyIdSchema.optional(),
   tokenColor: HexColorSchema.optional(),
   tokenIcon: PcTokenIconSchema.optional(),
+  avatarDataUrl: z.string().max(500_000).optional(),
   dmNotes: z.string().max(4000).optional(),
 });
 export type EncounterCombatant = z.infer<typeof EncounterCombatantSchema>;
@@ -872,6 +1002,10 @@ export const EncounterDocSchema = z.object({
   parentEncounterId: NonEmptyIdSchema.optional(),
   parentTerrainId: NonEmptyIdSchema.optional(),
   isInterior: z.boolean().default(false),
+  floorLabel: z.string().max(60).optional(),
+  backgroundImageDataUrl: z.string().max(3_500_000).optional(),
+  backgroundOpacity: z.number().min(0.1).max(1).optional(),
+  combatLog: z.array(CombatLogEntrySchema).optional(),
   visibility: VisibilitySchema,
   dmNotes: z.string().max(15000).optional(),
   updatedAt: IsoDateTimeSchema,
@@ -898,6 +1032,9 @@ export const PublicEncounterPayloadSchema = z
     parentEncounterId: NonEmptyIdSchema.optional(),
     parentTerrainId: NonEmptyIdSchema.optional(),
     isInterior: z.boolean().default(false),
+    floorLabel: z.string().max(60).optional(),
+    backgroundImageDataUrl: z.string().max(3_500_000).optional(),
+    backgroundOpacity: z.number().min(0.1).max(1).optional(),
     visibility: z.literal('public'),
     updatedAt: IsoDateTimeSchema,
   })
@@ -981,11 +1118,47 @@ export const StandaloneCharacterBundleSchema = z
   .strict();
 export type StandaloneCharacterBundle = z.infer<typeof StandaloneCharacterBundleSchema>;
 
+export const MapPrefabSchema = z
+  .object({
+    name: z.string().min(1).max(160),
+    gridCols: z.number().int().min(6).max(40),
+    gridRows: z.number().int().min(6).max(30),
+    cellSizeFt: z.number().int().min(5).max(30),
+    mapTheme: MapThemeSchema,
+    terrain: z.array(PublicEncounterTerrainItemSchema),
+  })
+  .strict();
+export type MapPrefab = z.infer<typeof MapPrefabSchema>;
+
+export const GranularExportBundleSchema = z
+  .object({
+    schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+    bundleType: z.literal('granular_export'),
+    exportedAt: IsoDateTimeSchema,
+    appName: z.literal('arcana-vault'),
+    entityType: z.enum(['encounter', 'map_prefab', 'lore']),
+    encounter: PublicEncounterPayloadSchema.optional(),
+    mapPrefab: MapPrefabSchema.optional(),
+    loreEntry: PublicLorePayloadSchema.optional(),
+  })
+  .strict();
+export type GranularExportBundle = z.infer<typeof GranularExportBundleSchema>;
+
+export interface SnapshotDoc {
+  id: string;
+  campaignId: string;
+  campaignTitle: string;
+  reason: string;
+  createdAt: string;
+  payloadJson: string;
+}
+
 export const PortableJsonBundleSchema = z.discriminatedUnion('bundleType', [
   DmFullBackupBundleSchema,
   PlayerSyncBundleSchema,
   PlayerCharacterReturnBundleSchema,
   StandaloneCharacterBundleSchema,
+  GranularExportBundleSchema,
 ]);
 export type PortableJsonBundle = z.infer<typeof PortableJsonBundleSchema>;
 
@@ -1052,6 +1225,33 @@ export const BUNDLE_TYPE_LABELS: Readonly<
   player_sync: 'Paquete Público para Jugadores',
   player_character_return: 'Retorno de Personaje y Notas del Jugador',
   standalone_character: 'Ficha de Personaje Portátil',
+  granular_export: 'Elemento Individual Portátil (Combate / Prefab / Lore)',
+};
+
+export const LORE_ATTITUDE_LABELS: Readonly<Record<LoreAttitude, string>> = {
+  allied: 'Aliado',
+  friendly: 'Amistoso',
+  neutral: 'Neutral',
+  suspicious: 'Receloso',
+  hostile: 'Hostil',
+};
+
+export const SPELL_SCHOOL_LABELS: Readonly<Record<SpellSchool, string>> = {
+  abjuration: 'Abjuración',
+  conjuration: 'Conjuración',
+  divination: 'Adivinación',
+  enchantment: 'Encantamiento',
+  evocation: 'Evocación',
+  illusion: 'Ilusión',
+  necromancy: 'Nigromancia',
+  transmutation: 'Transmutación',
+};
+
+export const AOE_SHAPE_LABELS: Readonly<Record<AoeShape, string>> = {
+  sphere: 'Esfera / Círculo',
+  cube: 'Cubo / Cuadrado',
+  cone: 'Cono',
+  line: 'Línea',
 };
 
 export interface SkillDefinition {

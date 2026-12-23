@@ -16,9 +16,9 @@ export default {
         emerald: 'var(--color-accent-emerald)',
       },
       fontFamily: {
-        display: ['"Cinzel"', 'Georgia', '"Times New Roman"', 'serif'],
-        sans: ['system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
-        mono: ['ui-monospace', '"Cascadia Code"', '"Fira Code"', 'monospace'],
+        display: ['"Newsreader"', 'Georgia', 'serif'],
+        sans: ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
       },
     },
   },
